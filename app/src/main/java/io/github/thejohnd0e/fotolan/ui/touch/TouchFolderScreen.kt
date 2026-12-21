@@ -1,0 +1,411 @@
+package io.github.thejohnd0e.fotolan.ui.touch
+
+import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Snackbar
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.selected
+import io.github.thejohnd0e.fotolan.browse.Culling
+import io.github.thejohnd0e.fotolan.ui.UNDO_MILLIS
+import io.github.thejohnd0e.fotolan.ui.cullingMessage
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thejohnd0e.fotolan.R
+import io.github.thejohnd0e.fotolan.browse.FolderEntry
+import io.github.thejohnd0e.fotolan.browse.FolderState
+import io.github.thejohnd0e.fotolan.browse.entries
+import io.github.thejohnd0e.fotolan.library.FolderContents
+import io.github.thejohnd0e.fotolan.library.FolderRef
+import io.github.thejohnd0e.fotolan.library.LibraryFailure
+import io.github.thejohnd0e.fotolan.ui.FotoLanApp
+import io.github.thejohnd0e.fotolan.ui.FrameOrigin
+import io.github.thejohnd0e.fotolan.ui.PhotoThumbnail
+import io.github.thejohnd0e.fotolan.ui.TestTags
+import io.github.thejohnd0e.fotolan.ui.TintedIcon
+import io.github.thejohnd0e.fotolan.ui.failureMessage
+import io.github.thejohnd0e.fotolan.ui.folderAttempt
+import io.github.thejohnd0e.fotolan.ui.folderCount
+import io.github.thejohnd0e.fotolan.ui.folderPreview
+import io.github.thejohnd0e.fotolan.ui.folderState
+import io.github.thejohnd0e.fotolan.ui.folderTitle
+import io.github.thejohnd0e.fotolan.ui.windowViewport
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** One folder: its subfolders as covers, then its photos. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
+    val state = folderState(app, folder)
+    val contents = (state as? FolderState.Loaded)?.contents
+    val refreshing by app.browse.refreshing.collectAsStateWithLifecycle()
+    val viewport = windowViewport()
+    // Photos picked by holding a finger on one; while any is, a tap picks or drops another.
+    var selected by rememberSaveable(folder) { mutableStateOf(listOf<String>()) }
+    LaunchedEffect(contents) {
+        val names = contents?.photos?.map { it.name }?.toSet() ?: return@LaunchedEffect
+        if (selected.any { it !in names }) selected = selected.filter { it in names }
+    }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptyList() }
+    val toggle: (String) -> Unit = { name -> selected = if (name in selected) selected - name else selected + name }
+    val culling by app.culling.state.collectAsStateWithLifecycle()
+    val shown = culling?.takeIf { it.folder == folder }
+    LaunchedEffect(shown) {
+        if (shown is Culling.Done || shown is Culling.Failed) {
+            delay(UNDO_MILLIS)
+            app.culling.dismiss()
+        }
+    }
+    Scaffold(
+        topBar = {
+            if (selected.isNotEmpty()) {
+                SelectionBar(
+                    count = selected.size,
+                    onClear = { selected = emptyList() },
+                    onSelectAll = { selected = contents?.photos?.map { it.name }.orEmpty() },
+                    onDelete = {
+                        app.culling.delete(folder, selected)
+                        selected = emptyList()
+                    },
+                )
+                return@Scaffold
+            }
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(folderTitle(app, folder), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (contents != null && !contents.isEmpty) {
+                            Text(
+                                folderCount(contents.photos.size, contents.folders.size, both = true),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = { app.navigator.back() }) {
+                        Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { app.navigator.trash(folder.shareId) }, modifier = Modifier.testTag(TestTags.FOLDER_TRASH)) {
+                        Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.trash))
+                    }
+                    FavoriteButton(app, folder)
+                },
+            )
+        },
+        snackbarHost = { shown?.let { CullingBar(it, onUndo = app.culling::undo) } },
+        floatingActionButton = {
+            if (contents != null && contents.photos.isNotEmpty() && selected.isEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        val origin = FrameOrigin.Folder(folder, app.browse.focusKey(folder) ?: FolderEntry.photoKey(contents.photos.first()))
+                        app.navigator.startFrame(folder, viewport, origin)
+                    },
+                    icon = { Icon(painterResource(R.drawable.ic_play), contentDescription = null) },
+                    text = { Text(stringResource(R.string.frame_start)) },
+                    // The one thing to do here besides looking: it must stand out against the photos.
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag(TestTags.FRAME_START),
+                )
+            }
+        },
+    ) { padding ->
+        val direction = LocalLayoutDirection.current
+        Box(
+            Modifier.fillMaxSize().padding(
+                start = padding.calculateStartPadding(direction),
+                top = padding.calculateTopPadding(),
+                end = padding.calculateEndPadding(direction),
+            ),
+        ) {
+            when {
+                state is FolderState.Failed -> FailurePane(
+                    message = failureMessage(state.failure),
+                    onRetry = app.browse::retry,
+                    onEditShare = if (state.failure == LibraryFailure.AUTH) ({ app.navigator.editShare(folder.shareId) }) else null,
+                )
+                contents == null -> SlowProgress(Modifier.align(Alignment.Center))
+                contents.isEmpty -> CenteredMessage(stringResource(R.string.browse_empty))
+                else -> PullToRefreshBox(isRefreshing = refreshing, onRefresh = app.browse::refresh) {
+                    // Room below the last photos for the slideshow button.
+                    val button = if (contents.photos.isNotEmpty()) 88.dp else 0.dp
+                    EntryGrid(app, folder, contents, bottom = padding.calculateBottomPadding() + button, selected = selected.toSet(), onToggle = toggle)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteButton(app: FotoLanApp, folder: FolderRef) {
+    val favorites by app.deps.frameSettings.savedFolders.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+    val favorite = folder in favorites
+    IconToggleButton(
+        checked = favorite,
+        onCheckedChange = { scope.launch { app.deps.frameSettings.setSaved(folder, it) } },
+        modifier = Modifier.testTag(TestTags.FOLDER_FAVORITE),
+    ) {
+        Icon(
+            painterResource(if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline),
+            contentDescription = stringResource(R.string.home_favorites),
+            tint = if (favorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun EntryGrid(
+    app: FotoLanApp,
+    folder: FolderRef,
+    contents: FolderContents,
+    bottom: Dp,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+) = BoxWithConstraints {
+    val favorites by app.deps.frameSettings.savedFolders.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+    val grid = rememberLazyGridState()
+    val viewport = windowViewport()
+    val attempt = folderAttempt(app)
+    // After paging in the viewer, bring the last viewed photo into view if it scrolled away.
+    LaunchedEffect(contents) {
+        val index = contents.entries().indexOfFirst { it.key == app.browse.focusKey(folder) }
+        if (index >= 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
+    }
+    // Folders are wider than photos, so one grid has fine columns of which each takes a different number.
+    val wide = maxWidth >= TABLET_WIDTH
+    val folderColumns = (maxWidth / if (wide) 200.dp else 170.dp).toInt().coerceAtLeast(2)
+    val photoColumns = (maxWidth / if (wide) 150.dp else 110.dp).toInt().coerceAtLeast(3)
+    val columns = leastCommonMultiple(folderColumns, photoColumns)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        state = grid,
+        contentPadding = PaddingValues(bottom = bottom + 16.dp),
+        modifier = Modifier.fillMaxSize().testTag(TestTags.ENTRIES),
+    ) {
+        itemsIndexed(
+            contents.folders,
+            key = { _, child -> FolderEntry.Folder(child).key },
+            span = { _, _ -> GridItemSpan(columns / folderColumns) },
+            contentType = { _, _ -> "folder" },
+        ) { index, child ->
+            val entry = FolderEntry.Folder(child)
+            val preview = folderPreview(app, child, attempt)
+            // 16 dp at the sides and between cards; the cells themselves have no gaps. Shared out like this,
+            // every card gets the same width, and no padding is negative however many columns there are.
+            val column = index % folderColumns
+            val sides = PaddingValues(
+                start = 16.dp * (folderColumns - column) / folderColumns,
+                end = 16.dp * (column + 1) / folderColumns,
+                bottom = 16.dp,
+            )
+            Box(Modifier.padding(sides)) {
+                TouchFolderCard(
+                    app,
+                    title = entry.name,
+                    caption = folderCount(preview),
+                    preview = preview,
+                    attempt = attempt,
+                    favorite = child in favorites,
+                    onClick = { app.navigator.open(folder, entry, contents, viewport) },
+                    onFavorite = { scope.launch { app.deps.frameSettings.setSaved(child, it) } },
+                    onSlideshow = { app.navigator.startFrame(child, viewport, FrameOrigin.Folder(folder, entry.key)) },
+                    onDelete = { app.culling.delete(folder, listOf(entry.name)) },
+                    modifier = Modifier.testTag(TestTags.entry(entry.key)),
+                )
+            }
+        }
+        items(
+            contents.photos,
+            key = { FolderEntry.photoKey(it) },
+            span = { GridItemSpan(columns / photoColumns) },
+            contentType = { "photo" },
+        ) { photo ->
+            val entry = FolderEntry.Photo(photo)
+            val isSelected = photo.name in selected
+            Box(
+                Modifier
+                    .padding(1.5.dp)
+                    .aspectRatio(1f)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .combinedClickable(
+                        onLongClickLabel = stringResource(R.string.select_photo),
+                        onLongClick = { onToggle(photo.name) },
+                        onClick = { if (selected.isNotEmpty()) onToggle(photo.name) else app.navigator.open(folder, entry, contents, viewport) },
+                    )
+                    .testTag(TestTags.entry(entry.key))
+                    .semantics {
+                        contentDescription = photo.name
+                        this.selected = isSelected
+                    },
+            ) {
+            PhotoThumbnail(app, photo, attempt, Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    TintedIcon(R.drawable.ic_photo, MaterialTheme.colorScheme.onSurfaceVariant, 28.dp)
+                    Text(
+                        photo.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (isSelected) SelectedMark()
+            }
+        }
+    }
+}
+
+/** A picked photo: dimmed, outlined, with a tick. */
+@Composable
+private fun BoxScope.SelectedMark() {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.matchParentSize().background(Color(0x66000000)).border(3.dp, colors.primary))
+    Box(
+        Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp).clip(CircleShape).background(colors.primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** The app bar while photos are picked: how many, all of them, delete. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionBar(count: Int, onClear: () -> Unit, onSelectAll: () -> Unit, onDelete: () -> Unit) {
+    TopAppBar(
+        title = { Text(pluralStringResource(R.plurals.selected_count, count, count)) },
+        navigationIcon = {
+            IconButton(onClick = onClear, modifier = Modifier.testTag(TestTags.SELECTION_CLEAR)) {
+                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.selection_clear))
+            }
+        },
+        actions = {
+            TextButton(onClick = onSelectAll, modifier = Modifier.testTag(TestTags.SELECT_ALL)) { Text(stringResource(R.string.select_all)) }
+            IconButton(onClick = onDelete, modifier = Modifier.testTag(TestTags.SELECTION_DELETE)) {
+                Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.delete_photo))
+            }
+        },
+    )
+}
+
+/** "Deleted … · Undo" at the bottom of the folder, or what is going on, or why it failed. */
+@Composable
+private fun CullingBar(culling: Culling, onUndo: () -> Unit) {
+    Snackbar(
+        modifier = Modifier.padding(12.dp).testTag(TestTags.CULLING),
+        action = if (culling is Culling.Done) {
+            { TextButton(onClick = onUndo, modifier = Modifier.testTag(TestTags.CULLING_UNDO)) { Text(stringResource(R.string.undo)) } }
+        } else {
+            null
+        },
+    ) { Text(cullingMessage(culling), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+}
+
+/** Most folders open before a spinner could be noticed; show it only when one takes longer. */
+@Composable
+private fun SlowProgress(modifier: Modifier) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(300)
+        slow = true
+    }
+    if (slow) CircularProgressIndicator(modifier)
+}
+
+@Composable
+private fun FailurePane(message: String, onRetry: () -> Unit, onEditShare: (() -> Unit)?) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(message, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.size(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+            if (onEditShare != null) TextButton(onClick = onEditShare) { Text(stringResource(R.string.browse_edit_share)) }
+        }
+    }
+}
+
+@Composable
+private fun CenteredMessage(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+private fun leastCommonMultiple(a: Int, b: Int): Int = generateSequence(a) { it + a }.first { it % b == 0 }
+
+/** From this width on there is room for larger cards and pictures. */
+internal val TABLET_WIDTH = 600.dp

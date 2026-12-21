@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320x180 dp Leanback launcher banner: the launcher emblem and the app name. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="@color/brand_background"
+        android:pathData="M0,0h320v180h-320z" />
+    <group
+        android:scaleX="1.5"
+        android:scaleY="1.5"
+        android:translateX="-7.85"
+        android:translateY="7.65">
+        <!-- Photo frame -->
+        <path
+            android:pathData="M34.5,30H73.5A6.5,6.5 0 0 1 80,36.5V60.5A6.5,6.5 0 0 1 73.5,67H34.5A6.5,6.5 0 0 1 28,60.5V36.5A6.5,6.5 0 0 1 34.5,30Z"
+            android:strokeColor="@color/brand_foreground"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Sun and wink -->
+        <path
+            android:fillColor="@color/brand_foreground"
+            android:pathData="M39.8,42a4.2,4.2 0 1,1 8.4,0a4.2,4.2 0 1,1 -8.4,0z" />
+        <path
+            android:pathData="M59.4,43.6A6,6 0 0 1 69,43.6"
+            android:strokeColor="@color/brand_foreground"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Hills, also the moustache of the face -->
+        <path
+            android:fillColor="@color/brand_foreground"
+            android:pathData="M33.8,62L42.6,53.6Q44,52.4 45.4,53.6L54,60.6L62.6,53.6Q64,52.4 65.4,53.6L74.2,62Z"
+            android:strokeColor="@color/brand_foreground"
+            android:strokeWidth="1.4"
+            android:strokeLineJoin="round" />
+        <!-- Stand drawn as a network bus -->
+        <path
+            android:pathData="M54,67V77.5M38,77.5H70"
+            android:strokeColor="@color/brand_foreground"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="@color/brand_foreground"
+            android:pathData="M34.4,77.5a3.6,3.6 0 1,1 7.2,0a3.6,3.6 0 1,1 -7.2,0zM50.4,77.5a3.6,3.6 0 1,1 7.2,0a3.6,3.6 0 1,1 -7.2,0zM66.4,77.5a3.6,3.6 0 1,1 7.2,0a3.6,3.6 0 1,1 -7.2,0z" />
+    </group>
+    <group
+        android:scaleX="0.82"
+        android:scaleY="0.82"
+        android:translateX="136.03"
+        android:translateY="76.06">
+        <!-- FotoLAN wordmark -->
+        <path
+            android:pathData="M0,34V0H17M0,16H14M23,23.5a10.5,10.5 0 1,1 21,0a10.5,10.5 0 1,1 -21,0zM57,5V28A6,6 0 0 0 63,34H66M51,13H66M73,23.5a10.5,10.5 0 1,1 21,0a10.5,10.5 0 1,1 -21,0zM105,0V34H121M131,34L144,0L157,34M135.6,23H152.4M167,34V0L189,34V0"
+            android:strokeColor="@color/brand_foreground"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

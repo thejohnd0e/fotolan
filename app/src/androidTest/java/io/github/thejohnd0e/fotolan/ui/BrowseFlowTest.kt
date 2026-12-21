@@ -1,0 +1,342 @@
+package io.github.thejohnd0e.fotolan.ui
+
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.pressKey
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.thejohnd0e.fotolan.ui.touch.TouchRoot
+import io.github.thejohnd0e.fotolan.ui.tv.TvRoot
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class BrowseFlowTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val deps = FakeAppDependencies()
+
+    private fun pressBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    private fun entry(key: String) = compose.onNodeWithTag(TestTags.entry(key))
+
+    /** The share has photos of its own, so its first card is the share itself. */
+    private val rootCard = TestTags.home(HomeKeys.folder(deps.root))
+
+    private fun openShare() {
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(rootCard)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(rootCard).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(TestTags.ENTRIES)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** "n / total" of the photo on screen, also while the caption is hidden. */
+    private fun viewerPosition(): String =
+        compose.onNodeWithTag(TestTags.VIEWER).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+
+    /** No slideshow: longer than the time per photo later, the viewer shows the same photo and loaded nothing else. */
+    private fun assertNoAutoAdvance(position: String) {
+        val loadsBefore = synchronized(deps.loads) { deps.loads.size }
+        compose.mainClock.advanceTimeBy(60_000)
+        Thread.sleep(6_000)
+        compose.waitForIdle()
+        assertEquals(position, viewerPosition())
+        assertEquals(loadsBefore, synchronized(deps.loads) { deps.loads.size })
+    }
+
+    @Test
+    fun tapOnThePhotoHidesAndShowsTheCaption() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("p:p00.jpg")
+        entry("p:p00.jpg").performClick()
+        compose.onNodeWithTag(TestTags.VIEWER_POSITION).assertIsDisplayed()
+
+        // A tap counts once it is clear that no second tap (zoom) follows.
+        compose.onNodeWithTag(TestTags.VIEWER).performTouchInput { click(center) }
+        compose.waitUntil(5_000) { gone(TestTags.VIEWER_POSITION) }
+        compose.onNodeWithTag(TestTags.VIEWER).performTouchInput { click(center) }
+        waitFor(TestTags.VIEWER_POSITION)
+        compose.onNodeWithTag(TestTags.VIEWER_POSITION).assertIsDisplayed()
+    }
+
+    @Test
+    fun touchBackRestoresScrollAndOriginPhoto() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("p:p45.jpg")
+        entry("p:p45.jpg").performClick()
+        compose.onNodeWithTag(TestTags.VIEWER).assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.VIEWER_POSITION).assertTextEquals("46 / 60")
+        assertNoAutoAdvance("46 / 60")
+
+        pressBack()
+        entry("p:p45.jpg").assertIsDisplayed()
+
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("d:Sub")
+        entry("d:Sub").performClick()
+        pressBack()
+        entry("d:Sub").assertIsDisplayed()
+
+        pressBack()
+        compose.onNodeWithTag(rootCard).assertIsDisplayed()
+    }
+
+    @Test
+    fun touchFavouritesAreSetByTheStarAndByHoldingACard() {
+        fun favorites() = runBlocking { deps.frameSettings.savedFolders.first() }
+        val sub = deps.root.child("Sub")
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        compose.onNodeWithTag(TestTags.FOLDER_FAVORITE).performClick()
+        compose.waitUntil(5_000) { favorites() == listOf(deps.root) }
+        entry("d:Sub").performTouchInput { longClick() }
+        compose.onNodeWithTag(TestTags.MENU_FAVORITE).performClick()
+        compose.waitUntil(5_000) { favorites() == listOf(deps.root, sub) }
+
+        pressBack()
+        compose.onNodeWithTag(TestTags.home(HomeKeys.favorite(sub))).performTouchInput { longClick() }
+        compose.onNodeWithTag(TestTags.MENU_FAVORITE).performClick()
+        compose.waitUntil(5_000) { favorites() == listOf(deps.root) }
+        compose.onNodeWithTag(TestTags.home(HomeKeys.favorite(deps.root))).performClick()
+        entry("d:Sub").assertIsDisplayed()
+    }
+
+    private fun waitFor(tag: String) =
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun gone(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isEmpty()
+
+    @Test
+    fun touchSlideshowStartsFromTheFolderAndATapPausesIt() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        compose.onNodeWithTag(TestTags.FRAME_START).assertIsDisplayed().performClick()
+        waitFor(TestTags.FRAME)
+        compose.waitUntil(5_000) { synchronized(deps.loads) { deps.loads.isNotEmpty() } }
+        compose.waitForIdle()
+        assertTrue("nothing over the photo", gone(TestTags.FRAME_PLAY))
+
+        compose.onNodeWithTag(TestTags.FRAME).performTouchInput { click() }
+        waitFor(TestTags.FRAME_PLAY)
+        compose.onNodeWithTag(TestTags.FRAME_PLAY).performClick()
+        compose.waitUntil(5_000) { gone(TestTags.FRAME_PLAY) }
+
+        // A tap pauses again, and the next one goes on.
+        compose.onNodeWithTag(TestTags.FRAME).performTouchInput { click() }
+        waitFor(TestTags.FRAME_PLAY)
+        compose.onNodeWithTag(TestTags.FRAME).performTouchInput { click(Offset(centerX, bottom - 50f)) }
+        compose.waitUntil(5_000) { gone(TestTags.FRAME_PLAY) }
+
+        pressBack()
+        entry("d:Sub").assertIsDisplayed()
+        assertTrue(gone(TestTags.FRAME))
+    }
+
+    @Test
+    fun touchSlideshowFromTheMenuOfACard() {
+        compose.setContent { TouchRoot(deps) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(rootCard)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(rootCard).performTouchInput { longClick() }
+        compose.onNodeWithTag(TestTags.MENU_SLIDESHOW).performClick()
+        waitFor(TestTags.FRAME)
+        pressBack()
+        compose.onNodeWithTag(rootCard).assertIsDisplayed()
+    }
+
+    @Test
+    fun touchAFolderWithoutPhotosOffersNoSlideshow() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        entry("d:Sub").performClick()
+        compose.waitUntil(5_000) { gone(TestTags.ENTRIES) }
+        assertTrue(gone(TestTags.FRAME_START))
+        pressBack()
+
+        compose.waitUntil(5_000) { deps.listed.contains(deps.root.child("Sub")) } // its cover was looked for
+        compose.waitForIdle()
+        entry("d:Sub").performTouchInput { longClick() }
+        waitFor(TestTags.MENU_FAVORITE)
+        assertTrue(gone(TestTags.MENU_SLIDESHOW))
+    }
+
+    @Test
+    fun touchFolderFitsEveryWidth() {
+        var width by mutableStateOf(320.dp)
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width, 800.dp))) { TouchRoot(deps) }
+        }
+        openShare()
+        for (next in 320..1920 step 80) {
+            width = next.dp
+            compose.waitForIdle()
+            entry("d:Sub").assertIsDisplayed()
+            entry("p:p00.jpg").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun touchPullingDownAsksTheServerAgain() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        fun timesListed() = deps.listed.count { it == deps.root }
+        val inFolder = timesListed()
+        compose.onNodeWithTag(TestTags.ENTRIES).performTouchInput { swipeDown() }
+        compose.waitUntil(5_000) { timesListed() == inFolder + 1 }
+        entry("d:Sub").assertIsDisplayed()
+
+        pressBack()
+        deps.offline += deps.share.id
+        compose.onNodeWithTag(TestTags.HOME).performTouchInput { swipeDown() }
+        val retry = TestTags.home(HomeKeys.retry(deps.share.id))
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(retry)).fetchSemanticsNodes().isNotEmpty() }
+        deps.offline.clear()
+        compose.onNodeWithTag(retry).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(rootCard)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun tvRemoteBrowsesPagesAndBackRestoresFocus() {
+        compose.setContent { TvRoot(deps) }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag(rootCard).assertIsFocused() }.isSuccess }
+        compose.onNodeWithTag(rootCard).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) { runCatching { entry("d:Sub").assertIsFocused() }.isSuccess }
+
+        // Photos start on a line of their own, five in each: six lines down is the 31st, OK opens it.
+        entry("d:Sub").performKeyInput { pressKey(Key.DirectionDown) }
+        entry("p:p00.jpg").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        entry("p:p01.jpg").assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        repeat(6) { line -> entry("p:p%02d.jpg".format(line * 5)).performKeyInput { pressKey(Key.DirectionDown) } }
+        entry("p:p30.jpg").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag(TestTags.VIEWER).assertIsFocused() }.isSuccess }
+        compose.onNodeWithTag(TestTags.VIEWER_POSITION).assertTextEquals("31 / 60")
+        assertNoAutoAdvance("31 / 60")
+
+        // Right pages forward, left back, and the ends stop.
+        compose.onNodeWithTag(TestTags.VIEWER).performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionRight) }
+        compose.onNodeWithTag(TestTags.VIEWER_POSITION).assertTextEquals("33 / 60")
+        compose.onNodeWithTag(TestTags.VIEWER).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.onNodeWithTag(TestTags.VIEWER_POSITION).assertTextEquals("32 / 60")
+
+        // OK starts the slideshow from this photo, the photos change by themselves, OK pauses.
+        val viewer = compose.onNodeWithTag(TestTags.VIEWER)
+        viewer.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(10_000) { viewerPosition() != "32 / 60" }
+        viewer.performKeyInput { pressKey(Key.DirectionCenter) }
+        val paused = viewerPosition()
+        assertNoAutoAdvance(paused)
+
+        // Down opens the slideshow settings: OK on the time changes it, Up closes them.
+        viewer.performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag(TestTags.VIEWER_PLAY).assertIsFocused() }.isSuccess }
+        compose.onNodeWithTag(TestTags.VIEWER_PLAY).performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithTag(TestTags.SLIDE_TIME).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) { runBlocking { deps.frameSettings.slideshow.first().seconds == 10 } }
+        compose.onNodeWithTag(TestTags.SLIDE_TIME).performKeyInput { pressKey(Key.DirectionUp) }
+        compose.waitUntil(5_000) { runCatching { viewer.assertIsFocused() }.isSuccess }
+        assertTrue(gone(TestTags.VIEWER_PLAY))
+
+        // Back returns to the folder with focus on the photo last shown.
+        val last = "p:p%02d.jpg".format(paused.substringBefore(" ").toInt() - 1)
+        pressBack()
+        compose.waitUntil(5_000) { runCatching { entry(last).assertIsFocused() }.isSuccess }
+        entry(last).assertIsDisplayed()
+
+        pressBack()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag(rootCard).assertIsFocused() }.isSuccess }
+    }
+
+    @Test
+    fun touchViewerPlaysPausesAndSetsTheTime() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("p:p00.jpg")
+        entry("p:p00.jpg").performClick()
+        assertNoAutoAdvance("1 / 60")
+
+        // Playing hides the buttons; the photos change by themselves.
+        compose.onNodeWithTag(TestTags.VIEWER_PLAY).performClick()
+        compose.waitUntil(5_000) { gone(TestTags.VIEWER_PLAY) }
+        compose.waitUntil(10_000) { viewerPosition() != "1 / 60" }
+
+        // A tap brings the buttons back without pausing; Pause holds the photo.
+        compose.onNodeWithTag(TestTags.VIEWER).performTouchInput { click(center) }
+        waitFor(TestTags.VIEWER_PLAY)
+        compose.onNodeWithTag(TestTags.VIEWER_PLAY).performClick()
+        assertNoAutoAdvance(viewerPosition())
+
+        // The settings button: time per photo and order.
+        compose.onNodeWithTag(TestTags.VIEWER_SETTINGS).performClick()
+        waitFor(TestTags.slideSeconds(30))
+        compose.onNodeWithTag(TestTags.slideSeconds(30)).performClick()
+        compose.waitUntil(5_000) { runBlocking { deps.frameSettings.slideshow.first().seconds == 30 } }
+        compose.onNodeWithTag(TestTags.SLIDE_SHUFFLE_OFF).performClick()
+        compose.waitUntil(5_000) { runBlocking { !deps.frameSettings.slideshow.first().shuffle } }
+        compose.onNodeWithTag(TestTags.slideSeconds(30)).assertIsSelected()
+    }
+
+    @Test
+    fun touchHomeHasTheSlideshowSettings() {
+        compose.setContent { TouchRoot(deps) }
+        waitFor(TestTags.HOME_SETTINGS)
+        compose.onNodeWithTag(TestTags.HOME_SETTINGS).performClick()
+        waitFor(TestTags.slideSeconds(5))
+        compose.onNodeWithTag(TestTags.slideSeconds(5)).assertIsSelected()
+        compose.onNodeWithTag(TestTags.slideSeconds(15)).performClick()
+        compose.waitUntil(5_000) { runBlocking { deps.frameSettings.slideshow.first().seconds == 15 } }
+    }
+
+    @Test
+    fun touchPinchZoomsAndAZoomedPhotoDoesNotPage() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("p:p10.jpg")
+        entry("p:p10.jpg").performClick()
+        compose.waitUntil(5_000) { viewerPosition() == "11 / 60" }
+
+        val viewer = compose.onNodeWithTag(TestTags.VIEWER)
+        viewer.performTouchInput {
+            pinch(center - Offset(40f, 0f), center - Offset(300f, 0f), center + Offset(40f, 0f), center + Offset(300f, 0f))
+        }
+        viewer.performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals("a zoomed photo moves instead of paging", "11 / 60", viewerPosition())
+
+        viewer.performTouchInput { doubleClick(center) }
+        viewer.performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { viewerPosition() == "12 / 60" }
+    }
+}
