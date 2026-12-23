@@ -2,11 +2,9 @@ package io.github.thejohnd0e.fotolan.ui.touch
 
 import io.github.thejohnd0e.fotolan.browse.visible
 import io.github.thejohnd0e.fotolan.browse.canHideFolders
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
@@ -48,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -405,24 +404,27 @@ private fun EntryGrid(
     }
 }
 
-/** How many folders there are here, and the choice to show or hide them; it holds for every folder. */
+/** How many folders there are here, and the button that hides or shows them; it holds for every folder. */
 @Composable
 private fun FoldersLine(count: Int, shown: Boolean, onToggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onToggle)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp)
-            .testTag(TestTags.FOLDERS_TOGGLE),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TintedIcon(R.drawable.ic_folder, colors.onSurfaceVariant, 20.dp)
-        Text(folderCount(photos = 0, folders = count, both = false), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        Text(stringResource(if (shown) R.string.hide else R.string.show), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-        TintedIcon(R.drawable.ic_expand, colors.onSurfaceVariant, 20.dp, Modifier.rotate(if (shown) 180f else 0f))
+        Text(folderCount(photos = 0, folders = count, both = false), style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.size(4.dp))
+        FilledTonalButton(
+            onClick = onToggle,
+            contentPadding = PaddingValues(start = 16.dp, end = 12.dp),
+            modifier = Modifier.testTag(TestTags.FOLDERS_TOGGLE),
+        ) {
+            Text(stringResource(if (shown) R.string.folders_hide else R.string.folders_show))
+            Spacer(Modifier.size(6.dp))
+            Icon(painterResource(R.drawable.ic_expand), contentDescription = null, modifier = Modifier.size(20.dp).rotate(if (shown) 180f else 0f))
+        }
     }
 }
 

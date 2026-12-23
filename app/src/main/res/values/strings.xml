@@ -197,8 +197,6 @@
     <string name="settings">Settings</string>
     <string name="settings_about">About and updates</string>
     <string name="server_menu">Server menu</string>
-    <string name="hide">Hide</string>
-    <string name="show">Show</string>
     <string name="folders_hide">Hide folders</string>
     <string name="folders_show">Show folders</string>
     <string name="settings_folders">Folders</string>

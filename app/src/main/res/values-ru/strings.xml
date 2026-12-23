@@ -208,8 +208,6 @@
     <string name="settings">Настройки</string>
     <string name="settings_about">О программе и обновления</string>
     <string name="server_menu">Меню сервера</string>
-    <string name="hide">Скрыть</string>
-    <string name="show">Показать</string>
     <string name="folders_hide">Скрыть папки</string>
     <string name="folders_show">Показать папки</string>
     <string name="settings_folders">Папки</string>
