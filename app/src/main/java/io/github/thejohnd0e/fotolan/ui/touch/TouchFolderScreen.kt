@@ -1,5 +1,12 @@
 package io.github.thejohnd0e.fotolan.ui.touch
 
+import io.github.thejohnd0e.fotolan.browse.visible
+import io.github.thejohnd0e.fotolan.browse.canHideFolders
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
@@ -101,13 +108,20 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
     val contents = (state as? FolderState.Loaded)?.contents
     val refreshing by app.browse.refreshing.collectAsStateWithLifecycle()
     val viewport = windowViewport()
-    // Photos picked by holding a finger on one; while any is, a tap picks or drops another.
+    // Photos picked by holding a finger on one, or after "Select"; meanwhile a tap picks or drops another.
     var selected by rememberSaveable(folder) { mutableStateOf(listOf<String>()) }
     LaunchedEffect(contents) {
         val names = contents?.photos?.map { it.name }?.toSet() ?: return@LaunchedEffect
         if (selected.any { it !in names }) selected = selected.filter { it in names }
     }
-    BackHandler(enabled = selected.isNotEmpty()) { selected = emptyList() }
+    // "Select" was pressed: picking goes on also while nothing is picked.
+    var selecting by rememberSaveable(folder) { mutableStateOf(false) }
+    val picking = selected.isNotEmpty() || (selecting && contents?.photos?.isNotEmpty() == true)
+    val stopPicking = {
+        selected = emptyList()
+        selecting = false
+    }
+    BackHandler(enabled = picking) { stopPicking() }
     val toggle: (String) -> Unit = { name -> selected = if (name in selected) selected - name else selected + name }
     val culling by app.culling.state.collectAsStateWithLifecycle()
     val shown = culling?.takeIf { it.folder == folder }
@@ -119,15 +133,16 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
     }
     Scaffold(
         topBar = {
-            if (selected.isNotEmpty()) {
+            if (picking) {
                 SelectionBar(
                     count = selected.size,
-                    onClear = { selected = emptyList() },
+                    onClear = stopPicking,
                     onSelectAll = { selected = contents?.photos?.map { it.name }.orEmpty() },
                 )
                 return@Scaffold
             }
             val labels = roomForLabels()
+            val onSelect = if (contents?.photos?.isNotEmpty() == true) ({ selecting = true }) else null
             Column {
                 TopAppBar(
                     title = {
@@ -149,12 +164,12 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                         }
                     },
                     actions = {
-                        if (labels) FolderActions(app, folder)
+                        if (labels) FolderActions(app, folder, onSelect)
                     },
                 )
                 // On a phone the actions keep their names in a row of their own.
                 if (!labels) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) { FolderActions(app, folder) }
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) { FolderActions(app, folder, onSelect) }
                 }
             }
         },
@@ -164,7 +179,7 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         app.culling.delete(folder, selected)
-                        selected = emptyList()
+                        stopPicking()
                     },
                     icon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
                     text = { Text(stringResource(R.string.delete_photo)) },
@@ -172,7 +187,7 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                     contentColor = MaterialTheme.colorScheme.onError,
                     modifier = Modifier.testTag(TestTags.SELECTION_DELETE),
                 )
-            } else if (contents != null && contents.photos.isNotEmpty()) {
+            } else if (!picking && contents != null && contents.photos.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         val origin = FrameOrigin.Folder(folder, app.browse.focusKey(folder) ?: FolderEntry.photoKey(contents.photos.first()))
@@ -213,17 +228,20 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                     }
                     // Room below the last photos for the slideshow button.
                     val button = if (contents.photos.isNotEmpty()) 88.dp else 0.dp
-                    EntryGrid(app, folder, contents, state.order, bottom = padding.calculateBottomPadding() + button, selected = selected.toSet(), onToggle = toggle)
+                    EntryGrid(app, folder, contents, state.order, bottom = padding.calculateBottomPadding() + button, picking = picking, selected = selected.toSet(), onToggle = toggle)
                 }
             }
         }
     }
 }
 
-/** The order of the photos, the favourite mark and the way to the trash, by name. */
+/** The order of the photos, picking several, the favourite mark and the way to the trash, by name. */
 @Composable
-private fun FolderActions(app: FotoLanApp, folder: FolderRef) {
+private fun FolderActions(app: FotoLanApp, folder: FolderRef, onSelect: (() -> Unit)?) {
     PhotoOrderButton(app)
+    if (onSelect != null) {
+        LabeledAction(R.drawable.ic_select, stringResource(R.string.select_photo), onSelect, Modifier.testTag(TestTags.SELECT))
+    }
     FavoriteButton(app, folder)
     LabeledAction(
         R.drawable.ic_trash,
@@ -254,9 +272,13 @@ private fun EntryGrid(
     contents: FolderContents,
     order: PhotoOrder,
     bottom: Dp,
+    picking: Boolean,
     selected: Set<String>,
     onToggle: (String) -> Unit,
 ) = BoxWithConstraints {
+    // Known before the first frame of the grid, so that hidden folders do not flash by.
+    val showFolders = app.deps.frameSettings.showFolders.collectAsStateWithLifecycle(initialValue = null).value ?: return@BoxWithConstraints
+    val folders = contents.visible(showFolders).folders
     val favorites by app.deps.frameSettings.savedFolders.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState()
@@ -274,7 +296,14 @@ private fun EntryGrid(
     }
     // After paging in the viewer, bring the last viewed photo into view if it scrolled away.
     LaunchedEffect(Unit) {
-        val index = contents.entries().indexOfFirst { it.key == app.browse.focusKey(folder) }
+        val entries = contents.visible(showFolders).entries()
+        val entry = entries.indexOfFirst { it.key == app.browse.focusKey(folder) }
+        // The line above the folders and the end of their last row are cells too.
+        val index = when {
+            entry < 0 || !contents.canHideFolders -> entry
+            entry < folders.size || folders.isEmpty() -> entry + 1
+            else -> entry + 2
+        }
         if (index >= 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
     }
     // Folders are wider than photos, so one grid has fine columns of which each takes a different number.
@@ -288,8 +317,13 @@ private fun EntryGrid(
         contentPadding = PaddingValues(bottom = bottom + 16.dp),
         modifier = Modifier.fillMaxSize().testTag(TestTags.ENTRIES),
     ) {
+        if (contents.canHideFolders) {
+            item(key = "folders", span = { GridItemSpan(maxLineSpan) }, contentType = "line") {
+                FoldersLine(contents.folders.size, showFolders) { scope.launch { app.deps.frameSettings.setShowFolders(!showFolders) } }
+            }
+        }
         itemsIndexed(
-            contents.folders,
+            folders,
             key = { _, child -> FolderEntry.Folder(child).key },
             span = { _, _ -> GridItemSpan(columns / folderColumns) },
             contentType = { _, _ -> "folder" },
@@ -320,6 +354,10 @@ private fun EntryGrid(
                 )
             }
         }
+        // Photos start on a line of their own.
+        if (folders.isNotEmpty() && contents.photos.isNotEmpty()) {
+            item(key = "gap", span = { GridItemSpan(maxLineSpan) }, contentType = "line") { Spacer(Modifier.fillMaxWidth()) }
+        }
         items(
             contents.photos,
             key = { FolderEntry.photoKey(it) },
@@ -336,7 +374,7 @@ private fun EntryGrid(
                     .combinedClickable(
                         onLongClickLabel = stringResource(R.string.select_photo),
                         onLongClick = { onToggle(photo.name) },
-                        onClick = { if (selected.isNotEmpty()) onToggle(photo.name) else app.navigator.open(folder, entry, contents, viewport) },
+                        onClick = { if (picking) onToggle(photo.name) else app.navigator.open(folder, entry, contents, viewport) },
                     )
                     .testTag(TestTags.entry(entry.key))
                     .semantics {
@@ -361,9 +399,30 @@ private fun EntryGrid(
                     )
                 }
             }
-            if (isSelected) SelectedMark()
+            if (isSelected) SelectedMark() else if (picking) UnselectedMark()
             }
         }
+    }
+}
+
+/** How many folders there are here, and the choice to show or hide them; it holds for every folder. */
+@Composable
+private fun FoldersLine(count: Int, shown: Boolean, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onToggle)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp)
+            .testTag(TestTags.FOLDERS_TOGGLE),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TintedIcon(R.drawable.ic_folder, colors.onSurfaceVariant, 20.dp)
+        Text(folderCount(photos = 0, folders = count, both = false), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(stringResource(if (shown) R.string.hide else R.string.show), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        TintedIcon(R.drawable.ic_expand, colors.onSurfaceVariant, 20.dp, Modifier.rotate(if (shown) 180f else 0f))
     }
 }
 
@@ -383,6 +442,14 @@ private fun BoxScope.SelectedMark() {
     }
 }
 
+/** While photos are being picked: this one is not, a tap picks it. */
+@Composable
+private fun BoxScope.UnselectedMark() {
+    Box(
+        Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp).clip(CircleShape).background(Color(0x66000000)).border(2.dp, Color.White, CircleShape),
+    )
+}
+
 /** The app bar while photos are picked: how many, all of them. "Delete" takes the place of "Slideshow" below. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -393,7 +460,7 @@ private fun SelectionBar(count: Int, onClear: () -> Unit, onSelectAll: () -> Uni
     }
     Column {
         TopAppBar(
-            title = { Text(pluralStringResource(R.plurals.selected_count, count, count)) },
+            title = { Text(if (count == 0) stringResource(R.string.select_none) else pluralStringResource(R.plurals.selected_count, count, count)) },
             navigationIcon = {
                 IconButton(onClick = onClear, modifier = Modifier.testTag(TestTags.SELECTION_CLEAR)) {
                     Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.selection_clear))

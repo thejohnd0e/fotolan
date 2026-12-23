@@ -1,5 +1,6 @@
 package io.github.thejohnd0e.fotolan.ui
 
+import androidx.compose.ui.layout.layout
 import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -164,4 +165,12 @@ fun homeAttempt(app: FotoLanApp): Int {
 fun folderAttempt(app: FotoLanApp): Int {
     val attempt by app.browse.refreshes.collectAsState()
     return attempt
+}
+
+/** Undoes the side [margin] of the grid, so that a row scrolls all the way to the edges of the screen. */
+internal fun Modifier.toScreenEdges(margin: Dp): Modifier = layout { measurable, constraints ->
+    val side = margin.roundToPx()
+    val width = constraints.maxWidth + 2 * side
+    val row = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, row.height) { row.place(-side, 0) }
 }

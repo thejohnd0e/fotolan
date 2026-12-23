@@ -62,4 +62,19 @@ class FolderOrderingTest {
         assertEquals(PhotoOrder.NAME.sort(photos).reversed(), PhotoOrder.NAME_REVERSED.sort(photos))
         assertEquals(PhotoOrder.entries.toSet(), generateSequence(PhotoOrder.NAME) { it.next() }.take(4).toSet())
     }
+
+    @Test
+    fun foldersAreHiddenOnlyBesidePhotos() {
+        val root = FolderRef.root(ShareId("s"))
+        val both = FolderContents(listOf(root.child("A")), listOf(root.photo("a.jpg")))
+        assertTrue(both.canHideFolders)
+        assertEquals(both, both.visible(showFolders = true))
+        assertEquals(FolderContents(emptyList(), both.photos), both.visible(showFolders = false))
+
+        // Without photos the folders are all there is, and the only way further.
+        val foldersOnly = FolderContents(both.folders, emptyList())
+        assertFalse(foldersOnly.canHideFolders)
+        assertEquals(foldersOnly, foldersOnly.visible(showFolders = false))
+        assertFalse(FolderContents(emptyList(), both.photos).canHideFolders)
+    }
 }

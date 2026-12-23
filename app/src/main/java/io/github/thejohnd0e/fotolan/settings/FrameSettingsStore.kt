@@ -59,6 +59,15 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[COMPANIONS] = on }
     }
 
+    /** Whether a folder that has photos also shows the folders in it; one without photos always does. */
+    val showFolders: Flow<Boolean> = dataStore.data
+        .map { prefs -> prefs[FOLDERS] ?: true }
+        .distinctUntilChanged()
+
+    suspend fun setShowFolders(show: Boolean) {
+        dataStore.edit { it[FOLDERS] = show }
+    }
+
     suspend fun setShuffle(shuffle: Boolean) {
         dataStore.edit { it[SHUFFLE] = shuffle }
     }
@@ -105,6 +114,7 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
         private val SHUFFLE = booleanPreferencesKey("shuffle")
         private val SECONDS = intPreferencesKey("seconds")
         private val COMPANIONS = booleanPreferencesKey("delete-companions")
+        private val FOLDERS = booleanPreferencesKey("show-folders")
         private val ORDER = stringPreferencesKey("photo-order")
         private val SAVED = stringSetPreferencesKey("saved")
         private val STARTUP = stringPreferencesKey("startup")

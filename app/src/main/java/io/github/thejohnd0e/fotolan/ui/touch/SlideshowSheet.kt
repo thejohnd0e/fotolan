@@ -90,16 +90,16 @@ internal fun SlideshowSheet(app: FotoLanApp, onAbout: (() -> Unit)? = null, onDi
                     modifier = Modifier.testTag(TestTags.SLIDE_SHUFFLE_ON),
                 ) { Text(stringResource(R.string.slideshow_random)) }
             }
+            if (onAbout != null) {
+                val showFolders by app.deps.frameSettings.showFolders.collectAsStateWithLifecycle(initialValue = true)
+                Text(stringResource(R.string.settings_folders), style = MaterialTheme.typography.titleSmall)
+                SwitchRow(stringResource(R.string.show_folders), showFolders, Modifier.testTag(TestTags.SHOW_FOLDERS)) { on ->
+                    scope.launch { app.deps.frameSettings.setShowFolders(on) }
+                }
+            }
             Text(stringResource(R.string.settings_deleting), style = MaterialTheme.typography.titleSmall)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .toggleable(value = companions, role = Role.Switch) { on -> scope.launch { app.deps.frameSettings.setDeleteCompanions(on) } }
-                    .testTag(TestTags.DELETE_COMPANIONS),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.delete_companions), modifier = Modifier.weight(1f).padding(end = 12.dp))
-                Switch(checked = companions, onCheckedChange = null)
+            SwitchRow(stringResource(R.string.delete_companions), companions, Modifier.testTag(TestTags.DELETE_COMPANIONS)) { on ->
+                scope.launch { app.deps.frameSettings.setDeleteCompanions(on) }
             }
             if (onAbout != null) {
                 HorizontalDivider()
@@ -117,5 +117,16 @@ internal fun SlideshowSheet(app: FotoLanApp, onAbout: (() -> Unit)? = null, onDi
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

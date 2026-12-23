@@ -1,5 +1,10 @@
 package io.github.thejohnd0e.fotolan.ui.tv
 
+import io.github.thejohnd0e.fotolan.ui.toScreenEdges
+import io.github.thejohnd0e.fotolan.browse.visible
+import io.github.thejohnd0e.fotolan.browse.canHideFolders
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -107,8 +112,11 @@ internal fun TvFolderScreen(app: FotoLanApp, folder: FolderRef) {
 }
 
 @Composable
-private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderContents) {
+private fun FolderGrid(app: FotoLanApp, folder: FolderRef, all: FolderContents) {
     val settings = app.deps.frameSettings
+    // Known before the first frame of the grid, so that focus does not go to a folder about to be hidden.
+    val showFolders = settings.showFolders.collectAsStateWithLifecycle(initialValue = null).value ?: return
+    val contents = remember(all, showFolders) { all.visible(showFolders) }
     val favorites by settings.savedFolders.collectAsStateWithLifecycle(initialValue = emptyList())
     val startup by settings.startupFolder.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
@@ -129,6 +137,7 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
     val keys = remember(contents) { contents.entries().map { it.key } }
     LaunchedEffect(keys, menu == null && photoMenu == null) {
         fun exists(key: String?) = key == FAVORITE_ACTION || key == TRASH_ACTION || key == REFRESH_ACTION ||
+            (key == FOLDERS_ACTION && all.canHideFolders) ||
             ((key == FRAME_ACTION || key == ORDER_ACTION) && hasPhotos) || key in keys
         if (menu != null || photoMenu != null || exists(focus.current)) return@LaunchedEffect
         val target = app.browse.focusKey(folder)?.takeIf(::exists) ?: keys.first()
@@ -181,7 +190,7 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
             item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
                 Header(
                     title = folderTitle(app, folder),
-                    count = folderCount(contents.photos.size, contents.folders.size, both = true),
+                    count = folderCount(all.photos.size, all.folders.size, both = true),
                     favorite = folder in favorites,
                     focus = focus,
                     onSlideshow = if (hasPhotos) {
@@ -195,6 +204,8 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
                     refreshing = refreshing,
                     onRefresh = app.browse::refresh,
                     onTrash = { app.navigator.trash(folder.shareId) },
+                    showFolders = showFolders.takeIf { all.canHideFolders },
+                    onShowFolders = { scope.launch { settings.setShowFolders(it) } },
                 )
             }
 
@@ -276,7 +287,7 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
 
 /**
  * The name of the folder and, below it, what can be done with it; [onSlideshow] and [order] are null
- * without photos. The order button goes through the orders one by one.
+ * without photos, [showFolders] where there is no choice to hide the folders. The order button goes through the orders one by one.
  */
 @Composable
 private fun Header(
@@ -291,6 +302,8 @@ private fun Header(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onTrash: () -> Unit,
+    showFolders: Boolean?,
+    onShowFolders: (Boolean) -> Unit,
 ) {
     Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -311,7 +324,11 @@ private fun Header(
                     onEnter = { if (requestedFocusDirection == FocusDirection.Up) requestFocusSafely(first) }
                     onExit = { if (requestedFocusDirection.isSideways()) cancelFocusChange() }
                 }
-                .focusGroup(),
+                .focusGroup()
+                // More buttons than fit: the row scrolls, to the edges of the screen.
+                .toScreenEdges(48.dp)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (onSlideshow != null) {
@@ -346,6 +363,13 @@ private fun Header(
                 Icon(painterResource(R.drawable.ic_trash), contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.trash))
+            }
+            if (showFolders != null) {
+                Button(onClick = { onShowFolders(!showFolders) }, modifier = focus.modifier(FOLDERS_ACTION).testTag(TestTags.FOLDERS_TOGGLE)) {
+                    Icon(painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(if (showFolders) R.string.folders_hide else R.string.folders_show))
+                }
             }
         }
     }
@@ -416,4 +440,5 @@ private const val FAVORITE_ACTION = "a:favorite"
 private const val ORDER_ACTION = "a:order"
 private const val REFRESH_ACTION = "a:refresh"
 private const val TRASH_ACTION = "a:trash"
+private const val FOLDERS_ACTION = "a:folders"
 

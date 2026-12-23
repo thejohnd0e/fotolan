@@ -185,6 +185,31 @@ class DeleteFlowTest {
     }
 
     @Test
+    fun touchSelectButtonPicksPhotosByTaps() {
+        compose.setContent { TouchRoot(deps) }
+        openTouchFolder()
+        compose.onNodeWithTag(TestTags.SELECT).performClick()
+        waitFor(TestTags.SELECT_ALL)
+        assertTrue("nothing to delete yet", !shown(TestTags.SELECTION_DELETE))
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("p:p01.jpg")
+        entry("p:p01.jpg").performClick()
+        entry("p:p01.jpg").assertIsSelected()
+        // Dropping the only one goes on picking.
+        entry("p:p01.jpg").performClick()
+        entry("p:p01.jpg").assertIsNotSelected()
+        assertTrue(shown(TestTags.SELECT_ALL))
+        entry("p:p02.jpg").performClick()
+        compose.onNodeWithTag(TestTags.SELECTION_DELETE).performClick()
+        compose.waitUntil(5_000) { deps.trashed.toList() == listOf("p02.jpg") && !shown(TestTags.SELECT_ALL) }
+
+        compose.onNodeWithTag(TestTags.SELECT).performClick()
+        waitFor(TestTags.SELECT_ALL)
+        pressBack()
+        compose.waitUntil(5_000) { !shown(TestTags.SELECT_ALL) }
+        assertTrue("back only stops picking", shown(TestTags.ENTRIES))
+    }
+
+    @Test
     fun touchSelectAllAndBackCancels() {
         compose.setContent { TouchRoot(deps) }
         openTouchFolder()

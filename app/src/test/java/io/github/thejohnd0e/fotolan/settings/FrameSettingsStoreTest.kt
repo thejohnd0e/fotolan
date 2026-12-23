@@ -21,6 +21,13 @@ class FrameSettingsStoreTest {
     }
 
     @Test
+    fun foldersAreShownUntilHidden() = runTest {
+        assertEquals(true, store.showFolders.first())
+        store.setShowFolders(false)
+        assertEquals(false, FrameSettingsStore(dataStore).showFolders.first())
+    }
+
+    @Test
     fun savedFoldersKeepExactSegments() = runTest {
         val nested = one.child("Фото 2024").child("Лето #1")
         store.setSaved(nested, true)

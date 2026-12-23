@@ -31,6 +31,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -420,6 +421,63 @@ class BrowseFlowTest {
         waitFor(TestTags.entry("p:p59.jpg"))
         assertEquals(PhotoOrder.NAME_REVERSED, runBlocking { deps.frameSettings.photoOrder.first() })
         compose.onNodeWithTag(TestTags.PHOTO_ORDER).assertIsFocused()
+    }
+
+    @Test
+    fun touchFoldersBesidePhotosAreHiddenAndShown() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        entry("d:Sub").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.FOLDERS_TOGGLE).performClick()
+        compose.waitUntil(5_000) { gone(TestTags.entry("d:Sub")) }
+        assertEquals(false, runBlocking { deps.frameSettings.showFolders.first() })
+        entry("p:p00.jpg").assertIsDisplayed()
+
+        // A far photo is still found on the way back from the viewer.
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("p:p45.jpg")
+        entry("p:p45.jpg").performClick()
+        waitFor(TestTags.VIEWER)
+        assertEquals("46 / 60", viewerPosition())
+        pressBack()
+        waitFor(TestTags.entry("p:p45.jpg"))
+        entry("p:p45.jpg").assertIsDisplayed()
+
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("folders")
+        compose.onNodeWithTag(TestTags.FOLDERS_TOGGLE).performClick()
+        waitFor(TestTags.entry("d:Sub"))
+        pressBack()
+
+        // The same in the settings.
+        waitFor(TestTags.HOME_SETTINGS)
+        compose.onNodeWithTag(TestTags.HOME_SETTINGS).performClick()
+        waitFor(TestTags.SHOW_FOLDERS)
+        compose.onNodeWithTag(TestTags.SHOW_FOLDERS).performScrollTo().performClick()
+        compose.waitUntil(5_000) { runBlocking { !deps.frameSettings.showFolders.first() } }
+    }
+
+    @Test
+    fun tvFoldersBesidePhotosAreHiddenAndShownWithTheRemote() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(960.dp, 540.dp))) { TvRoot(deps) }
+        }
+        openShare()
+        compose.waitUntil(5_000) { focused(TestTags.entry("d:Sub")) }
+        entry("d:Sub").performKeyInput { pressKey(Key.DirectionUp) }
+        listOf(TestTags.FRAME_START, TestTags.FOLDER_FAVORITE, TestTags.PHOTO_ORDER, TestTags.FOLDER_REFRESH, TestTags.FOLDER_TRASH).forEach {
+            compose.waitUntil(5_000) { focused(it) }
+            compose.onNodeWithTag(it).performKeyInput { pressKey(Key.DirectionRight) }
+        }
+        compose.waitUntil(5_000) { focused(TestTags.FOLDERS_TOGGLE) }
+        compose.onNodeWithTag(TestTags.FOLDERS_TOGGLE).assertIsDisplayed().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) { gone(TestTags.entry("d:Sub")) }
+        compose.onNodeWithTag(TestTags.FOLDERS_TOGGLE).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        waitFor(TestTags.entry("d:Sub"))
+
+        // Hidden, and entered anew: focus goes to the first photo.
+        compose.onNodeWithTag(TestTags.FOLDERS_TOGGLE).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) { gone(TestTags.entry("d:Sub")) }
+        compose.onNodeWithTag(TestTags.FOLDERS_TOGGLE).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitUntil(5_000) { !focused(TestTags.FOLDERS_TOGGLE) }
     }
 
     private fun focused(tag: String) =

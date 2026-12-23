@@ -66,6 +66,13 @@ sealed interface FolderEntry {
     }
 }
 
+/** Whether there is a choice to hide the folders: only beside photos, or there would be no way into them. */
+val FolderContents.canHideFolders: Boolean get() = folders.isNotEmpty() && photos.isNotEmpty()
+
+/** What of the folder is on screen when its folders are to be shown or not. */
+fun FolderContents.visible(showFolders: Boolean): FolderContents =
+    if (showFolders || !canHideFolders) this else copy(folders = emptyList())
+
 /** Folders first, then photos, in the order of [contents]. */
 fun FolderContents.entries(): List<FolderEntry> =
     folders.map { FolderEntry.Folder(it) } + photos.map { FolderEntry.Photo(it) }
