@@ -310,7 +310,7 @@ private fun serverRow(app: FotoLanApp, server: HomeServer): HomeRow {
     val settings = HomeCard.Action(HomeKeys.settings(id), R.drawable.ic_edit, stringResource(R.string.browse_edit_share)) {
         app.navigator.editShare(id)
     }
-    val trash = HomeCard.Action(HomeKeys.trash(id), R.drawable.ic_delete, stringResource(R.string.trash)) {
+    val trash = HomeCard.Action(HomeKeys.trash(id), R.drawable.ic_trash, stringResource(R.string.trash)) {
         app.navigator.trash(id)
     }
     fun row(cards: List<HomeCard>, message: String? = null) =

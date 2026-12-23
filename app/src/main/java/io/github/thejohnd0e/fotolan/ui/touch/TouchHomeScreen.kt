@@ -1,5 +1,9 @@
 package io.github.thejohnd0e.fotolan.ui.touch
 
+import io.github.thejohnd0e.fotolan.library.ShareId
+import androidx.compose.runtime.remember
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,18 +85,26 @@ internal fun TouchHomeScreen(app: FotoLanApp) {
         app.home.shown()
         onStopOrDispose { }
     }
-    var slideshowSettings by rememberSaveable { mutableStateOf(false) }
-    if (slideshowSettings) SlideshowSheet(app) { slideshowSettings = false }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    if (settings) {
+        SlideshowSheet(
+            app,
+            onAbout = {
+                settings = false
+                app.navigator.about()
+            },
+        ) { settings = false }
+    }
     val topBar = @Composable {
         TopAppBar(
             title = { Text(stringResource(R.string.app_name)) },
             actions = {
-                IconButton(onClick = { slideshowSettings = true }, modifier = Modifier.testTag(TestTags.HOME_SETTINGS)) {
-                    Icon(painterResource(R.drawable.ic_tune), contentDescription = stringResource(R.string.slideshow_settings))
-                }
-                IconButton(onClick = { app.navigator.about() }, modifier = Modifier.testTag(TestTags.HOME_ABOUT)) {
-                    Icon(painterResource(R.drawable.ic_info), contentDescription = stringResource(R.string.about))
-                }
+                LabeledAction(
+                    R.drawable.ic_settings,
+                    stringResource(R.string.settings),
+                    onClick = { settings = true },
+                    modifier = Modifier.testTag(TestTags.HOME_SETTINGS),
+                )
             },
         )
     }
@@ -203,20 +215,7 @@ private fun Shelves(app: FotoLanApp, servers: List<HomeServer>, favorites: List<
             val id = server.profile.id
             item(key = HomeKeys.server(id), span = fullWidth) {
                 SectionTitle(server.profile.title, server.profile.place) {
-                    IconButton(onClick = { app.navigator.trash(id) }, modifier = Modifier.testTag(TestTags.home(HomeKeys.trash(id)))) {
-                        Icon(
-                            painterResource(R.drawable.ic_delete),
-                            contentDescription = stringResource(R.string.trash),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { app.navigator.editShare(id) }, modifier = Modifier.testTag(TestTags.home(HomeKeys.settings(id)))) {
-                        Icon(
-                            painterResource(R.drawable.ic_edit),
-                            contentDescription = stringResource(R.string.browse_edit_share),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    ServerActions(app, id)
                 }
             }
             when (val state = server.state) {
@@ -263,6 +262,51 @@ private fun Shelves(app: FotoLanApp, servers: List<HomeServer>, favorites: List<
                     modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().heightIn(min = 56.dp).testTag(TestTags.SHARES_ADD),
                 ) { AddServerLabel() }
             }
+        }
+    }
+}
+
+/** The trash and the settings of a server: side by side, or in a menu where there is no room for their names. */
+@Composable
+private fun ServerActions(app: FotoLanApp, id: ShareId) {
+    val trash = stringResource(R.string.trash)
+    val settings = stringResource(R.string.browse_edit_share)
+    val trashTag = Modifier.testTag(TestTags.home(HomeKeys.trash(id)))
+    val settingsTag = Modifier.testTag(TestTags.home(HomeKeys.settings(id)))
+    if (roomForLabels()) {
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        LabeledAction(R.drawable.ic_trash, trash, onClick = { app.navigator.trash(id) }, modifier = trashTag, color = color)
+        LabeledAction(R.drawable.ic_edit, settings, onClick = { app.navigator.editShare(id) }, modifier = settingsTag, color = color)
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag(TestTags.serverMenu(id))) {
+            Icon(
+                painterResource(R.drawable.ic_more),
+                contentDescription = stringResource(R.string.server_menu),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(trash) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_trash), contentDescription = null) },
+                onClick = {
+                    open = false
+                    app.navigator.trash(id)
+                },
+                modifier = trashTag,
+            )
+            DropdownMenuItem(
+                text = { Text(settings) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                onClick = {
+                    open = false
+                    app.navigator.editShare(id)
+                },
+                modifier = settingsTag,
+            )
         }
     }
 }

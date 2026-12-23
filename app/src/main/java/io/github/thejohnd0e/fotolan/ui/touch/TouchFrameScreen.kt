@@ -161,9 +161,13 @@ private fun PausedControls(app: FotoLanApp, folder: FolderRef, photo: String?, o
                     )
                 }
             }
-            IconButton(onClick = onSettings, modifier = Modifier.testTag(TestTags.VIEWER_SETTINGS)) {
-                Icon(painterResource(R.drawable.ic_tune), contentDescription = stringResource(R.string.slideshow_settings), tint = Color.White)
-            }
+            LabeledAction(
+                R.drawable.ic_settings,
+                stringResource(R.string.settings),
+                onClick = onSettings,
+                color = Color.White,
+                modifier = Modifier.testTag(TestTags.VIEWER_SETTINGS),
+            )
         }
         FilledIconButton(
             onClick = app.frame::resume,

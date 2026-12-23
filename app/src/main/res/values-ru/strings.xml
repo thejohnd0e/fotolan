@@ -203,4 +203,9 @@
     <string name="order_name_reversed">Имя Я–А</string>
     <string name="refresh">Обновить</string>
     <string name="refreshing">Обновляю…</string>
+
+    <!-- Names of actions on touch screens -->
+    <string name="settings">Настройки</string>
+    <string name="settings_about">О программе и обновления</string>
+    <string name="server_menu">Меню сервера</string>
 </resources>

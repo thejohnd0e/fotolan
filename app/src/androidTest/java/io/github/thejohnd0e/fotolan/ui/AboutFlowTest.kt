@@ -40,8 +40,10 @@ class AboutFlowTest {
     @Test
     fun touchAboutShowsTheVersionChecksAndOffersANewerOne() {
         compose.setContent { TouchRoot(deps) }
+        waitFor(TestTags.HOME_SETTINGS)
+        compose.onNodeWithTag(TestTags.HOME_SETTINGS).performClick()
         waitFor(TestTags.HOME_ABOUT)
-        compose.onNodeWithTag(TestTags.HOME_ABOUT).performClick()
+        compose.onNodeWithTag(TestTags.HOME_ABOUT).performScrollTo().performClick()
         waitFor(TestTags.ABOUT)
         compose.onNodeWithTag(TestTags.ABOUT_VERSION).assertTextContains("0.6.0", substring = true)
         compose.onNodeWithTag(TestTags.ABOUT_GITHUB).performScrollTo().assertTextContains("github.com/thejohnd0e/fotolan", substring = true)

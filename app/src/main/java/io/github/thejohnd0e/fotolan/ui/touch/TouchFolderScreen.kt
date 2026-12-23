@@ -1,5 +1,7 @@
 package io.github.thejohnd0e.fotolan.ui.touch
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
@@ -40,7 +42,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -123,44 +124,55 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                     count = selected.size,
                     onClear = { selected = emptyList() },
                     onSelectAll = { selected = contents?.photos?.map { it.name }.orEmpty() },
-                    onDelete = {
-                        app.culling.delete(folder, selected)
-                        selected = emptyList()
-                    },
                 )
                 return@Scaffold
             }
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(folderTitle(app, folder), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (contents != null && !contents.isEmpty) {
-                            Text(
-                                folderCount(contents.photos.size, contents.folders.size, both = true),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
+            val labels = roomForLabels()
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(folderTitle(app, folder), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (contents != null && !contents.isEmpty) {
+                                Text(
+                                    folderCount(contents.photos.size, contents.folders.size, both = true),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
                         }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { app.navigator.back() }) {
-                        Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.back))
-                    }
-                },
-                actions = {
-                    PhotoOrderButton(app)
-                    IconButton(onClick = { app.navigator.trash(folder.shareId) }, modifier = Modifier.testTag(TestTags.FOLDER_TRASH)) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.trash))
-                    }
-                    FavoriteButton(app, folder)
-                },
-            )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { app.navigator.back() }) {
+                            Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.back))
+                        }
+                    },
+                    actions = {
+                        if (labels) FolderActions(app, folder)
+                    },
+                )
+                // On a phone the actions keep their names in a row of their own.
+                if (!labels) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) { FolderActions(app, folder) }
+                }
+            }
         },
         snackbarHost = { shown?.let { CullingBar(it, onUndo = app.culling::undo) } },
         floatingActionButton = {
-            if (contents != null && contents.photos.isNotEmpty() && selected.isEmpty()) {
+            if (selected.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        app.culling.delete(folder, selected)
+                        selected = emptyList()
+                    },
+                    icon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
+                    text = { Text(stringResource(R.string.delete_photo)) },
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                    modifier = Modifier.testTag(TestTags.SELECTION_DELETE),
+                )
+            } else if (contents != null && contents.photos.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         val origin = FrameOrigin.Folder(folder, app.browse.focusKey(folder) ?: FolderEntry.photoKey(contents.photos.first()))
@@ -208,22 +220,31 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
     }
 }
 
+/** The order of the photos, the favourite mark and the way to the trash, by name. */
+@Composable
+private fun FolderActions(app: FotoLanApp, folder: FolderRef) {
+    PhotoOrderButton(app)
+    FavoriteButton(app, folder)
+    LabeledAction(
+        R.drawable.ic_trash,
+        stringResource(R.string.trash),
+        onClick = { app.navigator.trash(folder.shareId) },
+        modifier = Modifier.testTag(TestTags.FOLDER_TRASH),
+    )
+}
+
 @Composable
 private fun FavoriteButton(app: FotoLanApp, folder: FolderRef) {
     val favorites by app.deps.frameSettings.savedFolders.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     val favorite = folder in favorites
-    IconToggleButton(
-        checked = favorite,
-        onCheckedChange = { scope.launch { app.deps.frameSettings.setSaved(folder, it) } },
+    LabeledAction(
+        if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
+        stringResource(if (favorite) R.string.favorite_on else R.string.favorite_add),
+        onClick = { scope.launch { app.deps.frameSettings.setSaved(folder, !favorite) } },
+        iconColor = if (favorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.testTag(TestTags.FOLDER_FAVORITE),
-    ) {
-        Icon(
-            painterResource(if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline),
-            contentDescription = stringResource(R.string.home_favorites),
-            tint = if (favorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    )
 }
 
 @Composable
@@ -362,24 +383,27 @@ private fun BoxScope.SelectedMark() {
     }
 }
 
-/** The app bar while photos are picked: how many, all of them, delete. */
+/** The app bar while photos are picked: how many, all of them. "Delete" takes the place of "Slideshow" below. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectionBar(count: Int, onClear: () -> Unit, onSelectAll: () -> Unit, onDelete: () -> Unit) {
-    TopAppBar(
-        title = { Text(pluralStringResource(R.plurals.selected_count, count, count)) },
-        navigationIcon = {
-            IconButton(onClick = onClear, modifier = Modifier.testTag(TestTags.SELECTION_CLEAR)) {
-                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.selection_clear))
-            }
-        },
-        actions = {
-            TextButton(onClick = onSelectAll, modifier = Modifier.testTag(TestTags.SELECT_ALL)) { Text(stringResource(R.string.select_all)) }
-            IconButton(onClick = onDelete, modifier = Modifier.testTag(TestTags.SELECTION_DELETE)) {
-                Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.delete_photo))
-            }
-        },
-    )
+private fun SelectionBar(count: Int, onClear: () -> Unit, onSelectAll: () -> Unit) {
+    val labels = roomForLabels()
+    val selectAll = @Composable {
+        LabeledAction(R.drawable.ic_check, stringResource(R.string.select_all), onSelectAll, Modifier.testTag(TestTags.SELECT_ALL))
+    }
+    Column {
+        TopAppBar(
+            title = { Text(pluralStringResource(R.plurals.selected_count, count, count)) },
+            navigationIcon = {
+                IconButton(onClick = onClear, modifier = Modifier.testTag(TestTags.SELECTION_CLEAR)) {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.selection_clear))
+                }
+            },
+            actions = { if (labels) selectAll() },
+        )
+        // As high as the folder's own bar, so that the photos stay under the finger that picks them.
+        if (!labels) Row(Modifier.padding(horizontal = 6.dp)) { selectAll() }
+    }
 }
 
 /** "Deleted … · Undo" at the bottom of the folder, or what is going on, or why it failed. */

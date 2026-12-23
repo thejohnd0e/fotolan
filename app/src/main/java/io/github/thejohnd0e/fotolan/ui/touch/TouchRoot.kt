@@ -1,5 +1,6 @@
 package io.github.thejohnd0e.fotolan.ui.touch
 
+import androidx.compose.foundation.layout.widthIn
 import io.github.thejohnd0e.fotolan.ui.addServerViewModel
 import io.github.thejohnd0e.fotolan.ui.AddServerContent
 import androidx.compose.ui.semantics.stateDescription
@@ -241,7 +242,6 @@ private fun ViewerScreen(app: FotoLanApp) {
                         modifier = Modifier.testTag(TestTags.VIEWER_POSITION),
                     )
                 }
-                if (state.photos.size > 1) PhotoOrderButton(app, tint = Color.White)
             }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
@@ -249,6 +249,7 @@ private fun ViewerScreen(app: FotoLanApp) {
             deletion?.let { DeletionBar(it, onUndo = app.viewer::undo) }
             if (controls) {
                 PlayerButtons(
+                    app,
                     state.playing,
                     canPlay = state.photos.size > 1,
                     onToggle = toggle,
@@ -317,8 +318,10 @@ private fun PlayingPhoto(app: FotoLanApp, state: ViewerState<Bitmap>) {
     }
 }
 
+/** What can be done with the photo and the folder, each by name under its icon. */
 @Composable
 private fun PlayerButtons(
+    app: FotoLanApp,
     playing: Boolean,
     canPlay: Boolean,
     onToggle: () -> Unit,
@@ -326,28 +329,41 @@ private fun PlayerButtons(
     onDelete: (() -> Unit)?,
     deleting: Boolean,
 ) {
-    Row(
-        Modifier.fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        Modifier.fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        if (canPlay) {
-            Button(onClick = onToggle, modifier = Modifier.testTag(TestTags.VIEWER_PLAY)) {
-                Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play), contentDescription = null)
-                Spacer(Modifier.size(8.dp))
-                Text(stringResource(if (playing) R.string.viewer_pause else R.string.frame_start))
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+            val each = Modifier.weight(1f)
+            if (canPlay) {
+                PhotoAction(
+                    if (playing) R.drawable.ic_pause else R.drawable.ic_play,
+                    stringResource(if (playing) R.string.viewer_pause else R.string.frame_start),
+                    onClick = onToggle,
+                    modifier = each.testTag(TestTags.VIEWER_PLAY),
+                )
+                PhotoOrderMenu(app, each) { _, open ->
+                    PhotoAction(
+                        R.drawable.ic_sort,
+                        stringResource(R.string.photo_order),
+                        onClick = open,
+                        modifier = Modifier.fillMaxWidth().testTag(TestTags.PHOTO_ORDER),
+                    )
+                }
             }
-        }
-        IconButton(onClick = onSettings, modifier = Modifier.testTag(TestTags.VIEWER_SETTINGS)) {
-            Icon(painterResource(R.drawable.ic_tune), contentDescription = stringResource(R.string.slideshow_settings), tint = Color.White)
-        }
-        Spacer(Modifier.weight(1f))
-        if (onDelete != null) {
-            IconButton(onClick = onDelete, enabled = !deleting, modifier = Modifier.testTag(TestTags.VIEWER_DELETE)) {
-                Icon(
-                    painterResource(R.drawable.ic_delete),
-                    contentDescription = stringResource(R.string.delete_photo),
-                    tint = if (deleting) Color.White.copy(alpha = 0.4f) else Color.White,
+            PhotoAction(
+                R.drawable.ic_settings,
+                stringResource(R.string.settings),
+                onClick = onSettings,
+                modifier = each.testTag(TestTags.VIEWER_SETTINGS),
+            )
+            if (onDelete != null) {
+                PhotoAction(
+                    R.drawable.ic_delete,
+                    stringResource(R.string.delete_photo),
+                    onClick = onDelete,
+                    enabled = !deleting,
+                    modifier = each.testTag(TestTags.VIEWER_DELETE),
                 )
             }
         }

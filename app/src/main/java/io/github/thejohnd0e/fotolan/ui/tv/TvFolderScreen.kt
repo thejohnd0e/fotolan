@@ -343,7 +343,7 @@ private fun Header(
                 Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh))
             }
             Button(onClick = onTrash, modifier = focus.modifier(TRASH_ACTION).testTag(TestTags.FOLDER_TRASH)) {
-                Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(painterResource(R.drawable.ic_trash), contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.trash))
             }

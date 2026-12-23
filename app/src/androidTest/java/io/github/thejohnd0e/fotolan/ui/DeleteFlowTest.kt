@@ -54,6 +54,16 @@ class DeleteFlowTest {
         waitFor(TestTags.VIEWER_DELETE)
     }
 
+    /** The trash is next to the server on the home screen; on a phone, in the server's menu. */
+    private fun openServerTrash() {
+        val trash = TestTags.home(HomeKeys.trash(deps.share.id))
+        val menu = TestTags.serverMenu(deps.share.id)
+        compose.waitUntil(5_000) { shown(trash) || shown(menu) }
+        if (!shown(trash)) compose.onNodeWithTag(menu).performClick()
+        waitFor(trash)
+        compose.onNodeWithTag(trash).performClick()
+    }
+
     @Test
     fun touchDeleteShowsTheNextPhotoAndUndoBringsItBack() {
         compose.setContent { TouchRoot(deps) }
@@ -102,8 +112,7 @@ class DeleteFlowTest {
         deps.trashed += listOf("p01.jpg", "p02.jpg")
         compose.setContent { TouchRoot(deps) }
         // The trash is next to the server on the home screen.
-        waitFor(TestTags.home(HomeKeys.trash(deps.share.id)))
-        compose.onNodeWithTag(TestTags.home(HomeKeys.trash(deps.share.id))).performClick()
+        openServerTrash()
         waitFor(TestTags.trashRestore("p02.jpg"))
         compose.onNodeWithTag(TestTags.trashRestore("p02.jpg")).performClick()
         compose.waitUntil(5_000) { deps.trashed.toList() == listOf("p01.jpg") && !shown(TestTags.trashRestore("p02.jpg")) }
@@ -244,8 +253,7 @@ class DeleteFlowTest {
     fun touchTheTrashListsAgainWhenOpenedAfterADeletion() {
         compose.setContent { TouchRoot(deps) }
         // Open the trash while it is empty, go back, delete, open it again.
-        waitFor(TestTags.home(HomeKeys.trash(deps.share.id)))
-        compose.onNodeWithTag(TestTags.home(HomeKeys.trash(deps.share.id))).performClick()
+        openServerTrash()
         waitFor(TestTags.TRASH)
         pressBack()
         openTouchFolder()

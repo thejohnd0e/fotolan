@@ -274,6 +274,7 @@ object TestTags {
     const val PHOTO_ORDER = "photo-order"
     fun photoOrder(order: PhotoOrder) = "photo-order:$order"
     const val HOME_ABOUT = "home-about"
+    fun serverMenu(id: ShareId) = "server-menu:${id.value}"
     const val ABOUT = "about"
     const val ABOUT_VERSION = "about-version"
     const val ABOUT_CHECK = "about-check"

@@ -1,5 +1,12 @@
 package io.github.thejohnd0e.fotolan.ui.touch
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -37,21 +44,26 @@ import kotlinx.coroutines.launch
 
 /**
  * Time per photo and order of every slideshow, as a bottom sheet. A change applies at once, also to
- * a slideshow that is playing.
+ * a slideshow that is playing. With [onAbout] it is the settings of the whole app, opened from the home
+ * screen: About and updates are there too.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun SlideshowSheet(app: FotoLanApp, onDismiss: () -> Unit) {
+internal fun SlideshowSheet(app: FotoLanApp, onAbout: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val settings by app.slideshow.collectAsStateWithLifecycle(initialValue = null)
     val companions by app.deps.frameSettings.deleteCompanions.collectAsStateWithLifecycle(initialValue = true)
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val current = settings ?: SlideshowSettings()
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.slideshow_settings), style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(if (onAbout != null) R.string.settings else R.string.slideshow_settings),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            if (onAbout != null) Text(stringResource(R.string.frame_start), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.slideshow_every), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SlideshowSettings.CHOICES.forEach { seconds ->
@@ -88,6 +100,21 @@ internal fun SlideshowSheet(app: FotoLanApp, onDismiss: () -> Unit) {
             ) {
                 Text(stringResource(R.string.delete_companions), modifier = Modifier.weight(1f).padding(end = 12.dp))
                 Switch(checked = companions, onCheckedChange = null)
+            }
+            if (onAbout != null) {
+                HorizontalDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClick = onAbout)
+                        .heightIn(min = 48.dp)
+                        .testTag(TestTags.HOME_ABOUT),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_info), contentDescription = null)
+                    Text(stringResource(R.string.settings_about))
+                }
             }
         }
     }
