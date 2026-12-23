@@ -30,6 +30,8 @@ class UpdaterTest {
         override var beta = false
         override var snoozedVersion: String? = null
         override var snoozedAt = 0L
+        override var pendingVersion: String? = null
+        override var pendingAt = 0L
     }
 
     private inner class Network : UpdateNetwork {
@@ -51,8 +53,14 @@ class UpdaterTest {
             return latest
         }
 
-        override fun download(url: String, to: File, maxBytes: Long): String {
+        /** What the download reports, and what the updater shows after each report. */
+        var progress = listOf<Pair<Long, Long>>()
+        var onReport: () -> Unit = {}
+
+        override fun download(url: String, to: File, maxBytes: Long, onProgress: (Long, Long) -> Unit): String {
             downloads += url
+            onReport()
+            progress.forEach { (read, size) -> onProgress(read, size); onReport() }
             to.writeBytes(apkBytes)
             return sha
         }
@@ -189,6 +197,63 @@ class UpdaterTest {
         advanceUntilIdle()
         assertEquals("0.8.0-beta1", updater.offer.value?.version)
         assertTrue(network.asked.first().endsWith("releases.atom"))
+    }
+
+    @Test
+    fun theDownloadShowsItsProgress() = runTest {
+        val updater = updater()
+        val seen = mutableListOf<UpdateCheck>()
+        network.progress = listOf(50L to 200L, 200L to 200L, 300L to -1L)
+        network.onReport = { seen += updater.state.value }
+        updater.check()
+        advanceUntilIdle()
+        assertEquals(listOf(null, 25, 100, null).map { UpdateCheck.Downloading("0.7.0", it) }, seen)
+        assertTrue(updater.state.value is UpdateCheck.Ready)
+    }
+
+    /** The offer, put off and waiting for the permission, as the Install button leaves it. */
+    private fun TestScope.waitingForPermission(): UpdateOffer {
+        val updater = updater()
+        updater.check()
+        advanceUntilIdle()
+        return updater.offer.value!!.also {
+            updater.later(it)
+            updater.awaitPermission(it)
+        }
+    }
+
+    @Test
+    fun theInstallGoesOnOnceAfterThePermissionEvenInANewProcess() = runTest {
+        val offer = waitingForPermission()
+        val restarted = updater()
+        assertEquals(offer, restarted.resumeInstall(allowed = true))
+        assertNull("only once", restarted.resumeInstall(allowed = true))
+        assertNull(restarted.offer.value)
+    }
+
+    @Test
+    fun withoutThePermissionTheOfferComesBack() = runTest {
+        val offer = waitingForPermission()
+        val restarted = updater()
+        assertNull(restarted.resumeInstall(allowed = false))
+        assertEquals(offer, restarted.offer.value)
+        assertNull(prefs.snoozedVersion)
+        assertNull("nothing waits any more", restarted.resumeInstall(allowed = true))
+    }
+
+    @Test
+    fun anOldMissingOrBadApkIsNotInstalledAfterThePermission() = runTest {
+        waitingForPermission()
+        clock += Updater.PENDING_MS
+        assertNull("too long ago", updater().resumeInstall(allowed = true))
+
+        waitingForPermission()
+        refused = true
+        assertNull("signed with another key", updater().resumeInstall(allowed = true))
+        refused = false
+
+        waitingForPermission().apk.delete()
+        assertNull("the cache was cleared", updater().resumeInstall(allowed = true))
     }
 
     @Test

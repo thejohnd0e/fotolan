@@ -21,6 +21,9 @@ import kotlinx.coroutines.withContext
 sealed interface UpdateCheck {
     data object Idle : UpdateCheck
     data object Checking : UpdateCheck
+
+    /** [version] is being downloaded; [percent] is null while its size is unknown. */
+    data class Downloading(val version: String, val percent: Int?) : UpdateCheck
     data object Latest : UpdateCheck
     data object Failed : UpdateCheck
 
@@ -39,8 +42,11 @@ interface UpdateNetwork {
     /** The `Location` [url] redirects to, without following it; null when there is none. */
     fun location(url: String): String?
 
-    /** Saves [url] to [to] (at most [maxBytes]) and returns its SHA-256 in lower case. Throws unless it is a ZIP. */
-    fun download(url: String, to: File, maxBytes: Long): String
+    /**
+     * Saves [url] to [to] (at most [maxBytes]) and returns its SHA-256 in lower case. Throws unless it is
+     * a ZIP. [onProgress] gets the bytes read so far and the size, or -1 when the server does not say it.
+     */
+    fun download(url: String, to: File, maxBytes: Long, onProgress: (read: Long, size: Long) -> Unit): String
 }
 
 /** Throws unless [apk] is a newer version of this app, signed with the same key. */
@@ -48,12 +54,14 @@ fun interface ApkCheck {
     fun verify(apk: File)
 }
 
-/** The settings of updating and when an offer was put off. */
+/** The settings of updating, when an offer was put off, and an install waiting for the user's permission. */
 interface UpdatePrefs {
     var auto: Boolean
     var beta: Boolean
     var snoozedVersion: String?
     var snoozedAt: Long
+    var pendingVersion: String?
+    var pendingAt: Long
 }
 
 /**
@@ -133,6 +141,32 @@ class Updater(
         _offer.value = null
     }
 
+    /**
+     * Installing [offer] waits until the user lets this app install others. Kept in [prefs]: Android may
+     * end the app's process when that permission is given.
+     */
+    fun awaitPermission(offer: UpdateOffer) {
+        prefs.pendingVersion = offer.version
+        prefs.pendingAt = now()
+    }
+
+    /**
+     * The app is in front again: the offer whose install waited for the permission, to be installed now.
+     * Null when none waited or the user did not give it ([allowed] false); then the offer is shown again.
+     */
+    suspend fun resumeInstall(allowed: Boolean): UpdateOffer? {
+        val version = prefs.pendingVersion ?: return null
+        prefs.pendingVersion = null
+        if (now() - prefs.pendingAt !in 0 until PENDING_MS) return null
+        val offer = UpdateOffer(version, apkFile(version))
+        val good = withContext(io) { offer.apk.isFile && runCatching { apkCheck.verify(offer.apk) }.isSuccess }
+        if (!good) return null
+        if (allowed) return offer
+        prefs.snoozedVersion = null
+        _offer.value = offer
+        return null
+    }
+
     private suspend fun attempt() {
         if (!running.tryLock()) return
         try {
@@ -174,9 +208,11 @@ class Updater(
         UpdateCheck.Failed
     }
 
+    private fun apkFile(version: String) = File(dir, "$PREFIX$version.apk")
+
     /** The APK of [release] in [dir], downloaded unless a checked copy is there. */
     private fun download(release: UpdateSources.Release): File {
-        val apk = File(dir, "$PREFIX${release.version}.apk")
+        val apk = apkFile(release.version)
         if (apk.isFile) {
             if (runCatching { verify(apk, release.sha256, sha256(apk)) }.isSuccess) return apk
             apk.delete()
@@ -184,7 +220,13 @@ class Updater(
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("no folder $dir")
         val part = File(dir, apk.name + ".part")
         try {
-            verify(part, release.sha256, network.download(release.apkUrl, part, MAX_APK_BYTES))
+            _state.value = UpdateCheck.Downloading(release.version, null)
+            val hash = network.download(release.apkUrl, part, MAX_APK_BYTES) { read, size ->
+                val percent = if (size > 0) (read * 100 / size).coerceIn(0, 100).toInt() else null
+                // Equal states are dropped by the flow: at most one update per percent.
+                _state.value = UpdateCheck.Downloading(release.version, percent)
+            }
+            verify(part, release.sha256, hash)
         } catch (e: Exception) {
             part.delete()
             throw e
@@ -213,6 +255,9 @@ class Updater(
         const val PERIOD_MS = 90 * 60_000L
         const val RETRY_MS = 5 * 60_000L
         const val SNOOZE_MS = 24 * 60 * 60_000L
+
+        /** How long an install waits for the permission; later the installer would come out of the blue. */
+        const val PENDING_MS = 10 * 60_000L
         const val MAX_APK_BYTES = 100L shl 20
         const val PREFIX = "FotoLAN-"
 

@@ -52,6 +52,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -79,6 +80,9 @@ class FakeAppDependencies : AppDependencies {
     /** The newest version on the fake GitHub; null: GitHub does not answer. */
     @Volatile var published: String? = "0.6.0"
 
+    /** A download stays at 42% until this is open. */
+    @Volatile var downloading = CountDownLatch(0)
+
     private val updateNetwork = object : UpdateNetwork {
         override fun text(url: String): String {
             val version = published ?: throw IOException("offline")
@@ -88,7 +92,9 @@ class FakeAppDependencies : AppDependencies {
         override fun location(url: String): String? =
             published?.let { "${UpdateSources.REPOSITORY}/releases/tag/v$it" } ?: throw IOException("offline")
 
-        override fun download(url: String, to: File, maxBytes: Long): String {
+        override fun download(url: String, to: File, maxBytes: Long, onProgress: (Long, Long) -> Unit): String {
+            onProgress(42, 100)
+            downloading.await()
             to.writeBytes(byteArrayOf(0x50, 0x4b, 3, 4))
             return "0".repeat(64)
         }
@@ -99,6 +105,8 @@ class FakeAppDependencies : AppDependencies {
         override var beta = false
         override var snoozedVersion: String? = null
         override var snoozedAt = 0L
+        override var pendingVersion: String? = null
+        override var pendingAt = 0L
     }
 
     override val updater = Updater(

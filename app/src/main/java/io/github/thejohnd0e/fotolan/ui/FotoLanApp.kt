@@ -279,6 +279,7 @@ object TestTags {
     const val ABOUT_CHECK = "about-check"
     const val ABOUT_INSTALL = "about-install"
     const val ABOUT_STATUS = "about-status"
+    const val ABOUT_PROGRESS = "about-progress"
     const val ABOUT_AUTO = "about-auto"
     const val ABOUT_BETA = "about-beta"
     const val ABOUT_GITHUB = "about-github"

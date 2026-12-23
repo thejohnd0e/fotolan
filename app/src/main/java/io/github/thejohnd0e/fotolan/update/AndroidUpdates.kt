@@ -1,5 +1,6 @@
 package io.github.thejohnd0e.fotolan.update
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -28,8 +29,14 @@ class HttpUpdateNetwork : UpdateNetwork {
 
     override fun location(url: String): String? = open(url, follow = false).use { it.getHeaderField("Location") }
 
-    override fun download(url: String, to: File, maxBytes: Long): String = open(url, follow = true, readTimeoutMs = 120_000).use { c ->
+    override fun download(
+        url: String,
+        to: File,
+        maxBytes: Long,
+        onProgress: (read: Long, size: Long) -> Unit,
+    ): String = open(url, follow = true, readTimeoutMs = 120_000).use { c ->
         val digest = MessageDigest.getInstance("SHA-256")
+        val size = c.size
         c.inputStream.buffered().use { input ->
             to.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
@@ -47,6 +54,7 @@ class HttpUpdateNetwork : UpdateNetwork {
                     if (total > maxBytes) throw IOException("larger than $maxBytes bytes")
                     digest.update(buffer, 0, n)
                     out.write(buffer, 0, n)
+                    onProgress(total, size)
                 }
             }
         }
@@ -69,6 +77,7 @@ class HttpUpdateNetwork : UpdateNetwork {
 
     private class Connection(val c: HttpURLConnection) : AutoCloseable {
         val inputStream get() = c.inputStream
+        val size get() = c.contentLengthLong
         fun getHeaderField(name: String): String? = c.getHeaderField(name)
         override fun close() = c.disconnect()
     }
@@ -109,16 +118,34 @@ class SharedUpdatePrefs(private val prefs: SharedPreferences) : UpdatePrefs {
     override var snoozedAt: Long
         get() = prefs.getLong("snoozed-at", 0)
         set(value) = prefs.edit { putLong("snoozed-at", value) }
+
+    // Written at once: the process may end as soon as the permission is given.
+    override var pendingVersion: String?
+        get() = prefs.getString("pending-version", null)
+        set(value) = prefs.edit(commit = true) { putString("pending-version", value) }
+    override var pendingAt: Long
+        get() = prefs.getLong("pending-at", 0)
+        set(value) = prefs.edit(commit = true) { putLong("pending-at", value) }
 }
 
-/** Hands [offer] to the system installer. False when there is none to take it. */
-fun installUpdate(context: Context, offer: UpdateOffer): Boolean {
+/** Whether the user lets this app install others. */
+fun canInstallUpdates(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+/**
+ * Hands [offer] to the system installer, or first opens the setting that lets this app install others:
+ * then [onPermissionAsked] is called, and the install goes on when the user comes back. False when there
+ * is no installer to take it.
+ */
+fun installUpdate(context: Context, offer: UpdateOffer, onPermissionAsked: () -> Unit = {}): Boolean {
     if (!offer.apk.isFile) return false
-    if (!context.packageManager.canRequestPackageInstalls()) {
-        // First the permission to install apps from this one; the user then presses Install again.
+    if (!canInstallUpdates(context)) {
         val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { context.startActivity(settings) }.isSuccess) return true
+        // In this app's own task, so that Back leads here even if the process has ended meanwhile.
+        if (context !is Activity) settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(settings) }.isSuccess) {
+            onPermissionAsked()
+            return true
+        }
     }
     val uri = FileProvider.getUriForFile(context, context.packageName + ".update", offer.apk)
     val intent = Intent(Intent.ACTION_VIEW)

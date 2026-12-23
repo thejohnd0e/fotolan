@@ -17,6 +17,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.thejohnd0e.fotolan.ui.touch.TouchRoot
 import io.github.thejohnd0e.fotolan.ui.tv.TvRoot
+import java.util.concurrent.CountDownLatch
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,8 +55,13 @@ class AboutFlowTest {
         compose.onNodeWithTag(TestTags.ABOUT_AUTO).assertIsOn()
 
         deps.published = "0.6.1"
+        deps.downloading = CountDownLatch(1)
         compose.onNodeWithTag(TestTags.ABOUT_CHECK).performScrollTo().performClick()
+        waitFor(TestTags.ABOUT_PROGRESS)
+        compose.onNodeWithTag(TestTags.ABOUT_STATUS).assertTextContains("42%", substring = true)
+        deps.downloading.countDown()
         waitFor(TestTags.ABOUT_INSTALL)
+        assertFalse(shown(TestTags.ABOUT_PROGRESS))
         compose.onNodeWithTag(TestTags.ABOUT_INSTALL).assertTextContains("0.6.1", substring = true)
 
         // Back home, the offer is put to the user; Later puts it off.
@@ -81,10 +88,22 @@ class AboutFlowTest {
         press(TestTags.HOME_ABOUT, Key.DirectionCenter)
         waitFor(TestTags.ABOUT)
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag(TestTags.ABOUT_CHECK).assertIsFocused() }.isSuccess }
+        // The button keeps the focus while it checks, downloads and becomes Install.
+        deps.published = "0.6.1"
+        deps.downloading = CountDownLatch(1)
+        press(TestTags.ABOUT_CHECK, Key.DirectionCenter)
+        waitFor(TestTags.ABOUT_PROGRESS)
+        compose.onNodeWithTag(TestTags.ABOUT_CHECK).assertIsFocused()
+        deps.downloading.countDown()
+        waitFocused(TestTags.ABOUT_INSTALL)
         // Down moves through the rows with the remote.
-        press(TestTags.ABOUT_CHECK, Key.DirectionDown)
+        press(TestTags.ABOUT_INSTALL, Key.DirectionDown)
         waitFocused(TestTags.ABOUT_AUTO)
         pressBack()
+        waitFor(TestTags.UPDATE_OFFER)
+        press(TestTags.UPDATE_INSTALL, Key.DirectionLeft)
+        compose.onNodeWithTag(TestTags.UPDATE_LATER).performClick()
+        compose.waitUntil(5_000) { !shown(TestTags.UPDATE_OFFER) }
         waitFor(TestTags.HOME_ABOUT)
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag(TestTags.HOME_ABOUT).assertIsFocused() }.isSuccess }
     }

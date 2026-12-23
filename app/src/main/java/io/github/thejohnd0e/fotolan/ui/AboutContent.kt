@@ -19,10 +19,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +52,7 @@ import io.github.thejohnd0e.fotolan.R
 import io.github.thejohnd0e.fotolan.update.UpdateCheck
 import io.github.thejohnd0e.fotolan.update.UpdateOffer
 import io.github.thejohnd0e.fotolan.update.UpdateSources
+import io.github.thejohnd0e.fotolan.update.Updater
 import io.github.thejohnd0e.fotolan.update.installUpdate
 
 /**
@@ -94,28 +96,36 @@ fun AboutContent(app: FotoLanApp, modifier: Modifier = Modifier, focusFirst: Boo
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             val ready = check as? UpdateCheck.Ready
-            if (ready != null) {
-                Button(
-                    onClick = { install(context, ready.offer) },
-                    modifier = tv.focusRequester(first).onFocusChanged { firstFocused = it.isFocused }.focusRing(row).testTag(TestTags.ABOUT_INSTALL),
-                ) { Text(stringResource(R.string.update_install_version, ready.offer.version)) }
-            } else {
-                OutlinedButton(
-                    onClick = updater::check,
-                    enabled = check != UpdateCheck.Checking,
-                    modifier = tv.focusRequester(first).onFocusChanged { firstFocused = it.isFocused }.focusRing(row).testTag(TestTags.ABOUT_CHECK),
-                ) { Text(stringResource(R.string.update_check)) }
+            // One button that never goes away or gets disabled: on a TV it must keep the focus. A press
+            // during a check does nothing.
+            Button(
+                onClick = { if (ready != null) startInstall(context, updater, ready.offer) else updater.check() },
+                colors = if (ready != null) ButtonDefaults.buttonColors() else ButtonDefaults.outlinedButtonColors(),
+                border = if (ready != null) null else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                modifier = tv.focusRequester(first).onFocusChanged { firstFocused = it.isFocused }.focusRing(row)
+                    .testTag(if (ready != null) TestTags.ABOUT_INSTALL else TestTags.ABOUT_CHECK),
+            ) {
+                Text(if (ready != null) stringResource(R.string.update_install_version, ready.offer.version) else stringResource(R.string.update_check))
             }
-            val status = when (check) {
+            val status = when (val now = check) {
                 UpdateCheck.Idle -> null
-                UpdateCheck.Checking -> R.string.update_checking
-                UpdateCheck.Latest -> R.string.update_latest
-                UpdateCheck.Failed -> R.string.update_failed
-                is UpdateCheck.Ready -> R.string.update_ready
+                UpdateCheck.Checking -> stringResource(R.string.update_checking)
+                is UpdateCheck.Downloading ->
+                    if (now.percent == null) stringResource(R.string.update_downloading, now.version)
+                    else stringResource(R.string.update_downloading_percent, now.version, now.percent)
+                UpdateCheck.Latest -> stringResource(R.string.update_latest)
+                UpdateCheck.Failed -> stringResource(R.string.update_failed)
+                is UpdateCheck.Ready -> stringResource(R.string.update_ready)
             }
             status?.let {
-                Text(stringResource(it), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(TestTags.ABOUT_STATUS))
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(TestTags.ABOUT_STATUS))
             }
+        }
+
+        (check as? UpdateCheck.Downloading)?.let { loading ->
+            val bar = Modifier.fillMaxWidth().padding(top = 4.dp).testTag(TestTags.ABOUT_PROGRESS)
+            val percent = loading.percent
+            if (percent == null) LinearProgressIndicator(bar) else LinearProgressIndicator(progress = { percent / 100f }, modifier = bar)
         }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -185,8 +195,9 @@ private fun openLink(context: Context, url: String) {
     }
 }
 
-private fun install(context: Context, offer: UpdateOffer) {
-    if (!installUpdate(context, offer)) Toast.makeText(context, R.string.update_install_failed, Toast.LENGTH_LONG).show()
+/** Installs [offer]; when Android first wants the permission for it, [updater] remembers to go on after that. */
+fun startInstall(context: Context, updater: Updater, offer: UpdateOffer) {
+    if (!installUpdate(context, offer, onPermissionAsked = { updater.awaitPermission(offer) })) Toast.makeText(context, R.string.update_install_failed, Toast.LENGTH_LONG).show()
 }
 
 /** "Version … is ready": Install or Later. Shown on the home screen while there is an offer. */
@@ -211,7 +222,7 @@ fun UpdateOfferDialog(app: FotoLanApp, tv: Boolean = false) {
             Button(
                 onClick = {
                     updater.later(shown)
-                    install(context, shown)
+                    startInstall(context, updater, shown)
                 },
                 modifier = focus.focusRequester(install).focusRing(shape).testTag(TestTags.UPDATE_INSTALL),
             ) { Text(stringResource(R.string.update_install)) }
