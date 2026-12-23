@@ -34,8 +34,11 @@ data class FolderRef(val shareId: ShareId, val segments: List<String>) {
     }
 }
 
-/** Size and modification time from the folder listing. A changed file gets a different stamp. */
-data class FileStamp(val size: Long, val modifiedMillis: Long)
+/**
+ * Size and times from the folder listing. A changed file gets a different stamp. [createdMillis]: when the
+ * file appeared on the server, which for a copy is later than its modification; null when the server gave none.
+ */
+data class FileStamp(val size: Long, val modifiedMillis: Long, val createdMillis: Long? = null)
 
 /**
  * A photo file identified by its folder and exact remote file name. [stamp] tells versions of the same

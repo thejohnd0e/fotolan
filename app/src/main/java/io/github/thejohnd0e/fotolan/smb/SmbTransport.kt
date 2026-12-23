@@ -11,6 +11,7 @@ data class RemoteEntry(
     val hidden: Boolean = false,
     val size: Long? = null,
     val modifiedMillis: Long? = null,
+    val createdMillis: Long? = null,
 )
 
 /** An open remote file. Closing it releases the remote handle. */

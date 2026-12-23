@@ -121,6 +121,7 @@ class LiveSmbTest {
             val root = FolderRef.root(profile.id)
             val photos = library.list(root).photos.take(20)
             assertTrue("the server tells size and time", photos.isNotEmpty() && photos.all { it.stamp != null })
+            assertTrue("and when a file appeared", photos.all { it.stamp!!.createdMillis != null })
             val slots = Semaphore(4)
             val starts = photos.map { photo -> async(Dispatchers.IO) { slots.withPermit { library.readStart(photo, 128 * 1024) } } }.awaitAll()
             photos.zip(starts).forEach { (photo, start) ->

@@ -136,11 +136,11 @@ class SmbPhotoLibraryTest {
     @Test
     fun photosCarryTheirVersionWhenTheServerTellsIt() = runTest {
         fake.directories[emptyList()] = listOf(
-            RemoteEntry("a.jpg", isDirectory = false, size = 123, modifiedMillis = 456),
+            RemoteEntry("a.jpg", isDirectory = false, size = 123, modifiedMillis = 456, createdMillis = 789),
             RemoteEntry("b.jpg", isDirectory = false),
         )
         val photos = library().list(root).photos
-        assertEquals(listOf(FileStamp(123, 456), null), photos.map { it.stamp })
+        assertEquals(listOf(FileStamp(123, 456, 789), null), photos.map { it.stamp })
     }
 
     @Test

@@ -190,6 +190,7 @@ class SmbjTransport(
                         EnumUtils.isSet(attributes, FileAttributes.FILE_ATTRIBUTE_SYSTEM),
                     size = info.endOfFile,
                     modifiedMillis = info.lastWriteTime.toEpochMillis(),
+                    createdMillis = info.creationTime.takeIf { it.windowsTimeStamp > 0 }?.toEpochMillis(), // 0: not known
                 )
             }
 

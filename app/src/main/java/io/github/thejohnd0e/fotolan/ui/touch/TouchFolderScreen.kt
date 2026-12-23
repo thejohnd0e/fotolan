@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -48,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thejohnd0e.fotolan.R
 import io.github.thejohnd0e.fotolan.browse.FolderEntry
 import io.github.thejohnd0e.fotolan.browse.FolderState
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.browse.entries
 import io.github.thejohnd0e.fotolan.library.FolderContents
 import io.github.thejohnd0e.fotolan.library.FolderRef
@@ -147,6 +150,7 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                     }
                 },
                 actions = {
+                    PhotoOrderButton(app)
                     IconButton(onClick = { app.navigator.trash(folder.shareId) }, modifier = Modifier.testTag(TestTags.FOLDER_TRASH)) {
                         Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.trash))
                     }
@@ -187,11 +191,17 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                     onEditShare = if (state.failure == LibraryFailure.AUTH) ({ app.navigator.editShare(folder.shareId) }) else null,
                 )
                 contents == null -> SlowProgress(Modifier.align(Alignment.Center))
-                contents.isEmpty -> CenteredMessage(stringResource(R.string.browse_empty))
-                else -> PullToRefreshBox(isRefreshing = refreshing, onRefresh = app.browse::refresh) {
+                else -> PullToRefreshBox(isRefreshing = refreshing, onRefresh = app.browse::refresh, modifier = Modifier.fillMaxSize()) {
+                    if (contents.isEmpty) {
+                        // In a list, because only something that scrolls can be pulled down.
+                        LazyColumn(Modifier.fillMaxSize().testTag(TestTags.FOLDER_EMPTY)) {
+                            item { Box(Modifier.fillParentMaxSize()) { CenteredMessage(stringResource(R.string.browse_empty)) } }
+                        }
+                        return@PullToRefreshBox
+                    }
                     // Room below the last photos for the slideshow button.
                     val button = if (contents.photos.isNotEmpty()) 88.dp else 0.dp
-                    EntryGrid(app, folder, contents, bottom = padding.calculateBottomPadding() + button, selected = selected.toSet(), onToggle = toggle)
+                    EntryGrid(app, folder, contents, state.order, bottom = padding.calculateBottomPadding() + button, selected = selected.toSet(), onToggle = toggle)
                 }
             }
         }
@@ -221,6 +231,7 @@ private fun EntryGrid(
     app: FotoLanApp,
     folder: FolderRef,
     contents: FolderContents,
+    order: PhotoOrder,
     bottom: Dp,
     selected: Set<String>,
     onToggle: (String) -> Unit,
@@ -230,8 +241,18 @@ private fun EntryGrid(
     val grid = rememberLazyGridState()
     val viewport = windowViewport()
     val attempt = folderAttempt(app)
+    // The grid keeps its first cell in place when others come before it. At the top that would hide the new
+    // photos a refresh has just brought, and after a change of order the beginning is what is wanted.
+    val before = remember { Shown(contents, order) }
+    DisposableEffect(contents, order) {
+        val atTop = grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0
+        if (order != before.order || (contents != before.contents && atTop)) grid.requestScrollToItem(0)
+        before.contents = contents
+        before.order = order
+        onDispose { }
+    }
     // After paging in the viewer, bring the last viewed photo into view if it scrolled away.
-    LaunchedEffect(contents) {
+    LaunchedEffect(Unit) {
         val index = contents.entries().indexOfFirst { it.key == app.browse.focusKey(folder) }
         if (index >= 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
     }
@@ -324,6 +345,9 @@ private fun EntryGrid(
         }
     }
 }
+
+/** What the grid showed last. */
+private class Shown(var contents: FolderContents, var order: PhotoOrder)
 
 /** A picked photo: dimmed, outlined, with a tick. */
 @Composable

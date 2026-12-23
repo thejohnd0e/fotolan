@@ -15,6 +15,7 @@
 - **Finds your servers.** "Add server" looks for computers and NAS boxes on the home network, also with a VPN on, then lists their shared folders. Add a whole share or any folder inside it, or type an address by hand.
 - **Phones, tablets and TVs in one APK.** Touch screens get a touch interface; Android TV gets one made for the remote, with every screen reachable by the arrows and OK alone.
 - **Browsing.** Folder covers and photo thumbnails, a viewer that pages through a folder, pinch and double-tap zoom, EXIF orientation. Favourite folders sit at the top of the home screen.
+- **New photos first.** Folders are sorted by when a file appeared on the share, or by name, in the folder and in the viewer alike. Pull down (on a TV, press Refresh) and what was just copied shows up at the top.
 - **Slideshows.** Any folder, shuffled or in order, 3 to 60 seconds per photo. Opening a photo never starts one, and the slideshow on start is off unless you turn it on.
 - **Culling.** Delete a photo in the viewer and the next one opens at once, with Undo. Pick several photos, or delete a whole folder. RAW and XMP files go with their JPEG (a setting).
 - **A trash, not erasing.** "Deleted" photos move into the hidden `.fotolan-trash` folder of their share. Restore them any time, or empty the trash after a confirmation that names the count and size.

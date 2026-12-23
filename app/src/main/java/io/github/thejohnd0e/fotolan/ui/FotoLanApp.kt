@@ -17,6 +17,7 @@ import io.github.thejohnd0e.fotolan.R
 import io.github.thejohnd0e.fotolan.browse.BrowseViewModel
 import io.github.thejohnd0e.fotolan.browse.CullingViewModel
 import io.github.thejohnd0e.fotolan.browse.FolderState
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.frame.FrameViewModel
 import io.github.thejohnd0e.fotolan.home.HomeViewModel
 import io.github.thejohnd0e.fotolan.library.FolderContents
@@ -72,6 +73,14 @@ class FotoLanApp(
         viewer.settingsChanged()
     }
 
+    /** The order of photos in folders, the viewer and slideshows. */
+    val photoOrder: Flow<PhotoOrder> get() = deps.frameSettings.photoOrder
+
+    suspend fun setPhotoOrder(order: PhotoOrder) {
+        deps.frameSettings.setPhotoOrder(order)
+        viewer.reorder(order)
+    }
+
     /** The server form is done: [saved] is the stored server, null when [edited] was deleted instead. */
     fun shareFormDone(edited: ShareId?, saved: ShareId?) {
         (saved ?: edited)?.let { id ->
@@ -88,7 +97,7 @@ class FotoLanApp(
 @Composable
 fun rememberFotoLanApp(deps: AppDependencies): FotoLanApp {
     val navigation: NavigationViewModel = viewModel()
-    val browse: BrowseViewModel = viewModel { BrowseViewModel(deps.listings) }
+    val browse: BrowseViewModel = viewModel { BrowseViewModel(deps.listings, deps.frameSettings.photoOrder) }
     val viewer: PhotoPlayerViewModel<Bitmap> = viewModel {
         PhotoPlayerViewModel(
             { photo, viewport -> deps.loader.load(photo, viewport.widthPx, viewport.heightPx) },
@@ -117,6 +126,7 @@ fun rememberFotoLanApp(deps: AppDependencies): FotoLanApp {
             deps.library,
             { photo, viewport -> deps.loader.load(photo, viewport.widthPx, viewport.heightPx) },
             settings = { deps.frameSettings.slideshow.first() },
+            order = { deps.frameSettings.photoOrder.first() },
         )
     }
     val home: HomeViewModel = viewModel { HomeViewModel(deps.connectionStore.shares, deps.listings) }
@@ -234,6 +244,16 @@ fun photoErrorMessage(error: PhotoError): String = when (error) {
     PhotoError.Undecodable -> stringResource(R.string.error_undecodable)
 }
 
+@Composable
+fun photoOrderName(order: PhotoOrder): String = stringResource(
+    when (order) {
+        PhotoOrder.NEWEST -> R.string.order_newest
+        PhotoOrder.OLDEST -> R.string.order_oldest
+        PhotoOrder.NAME -> R.string.order_name
+        PhotoOrder.NAME_REVERSED -> R.string.order_name_reversed
+    },
+)
+
 object TestTags {
     const val HOME = "home"
     const val SHARES_ADD = "shares-add"
@@ -249,6 +269,10 @@ object TestTags {
     const val VIEWER_UNDO = "viewer-undo"
     const val VIEWER_DELETION = "viewer-deletion"
     const val FOLDER_TRASH = "folder-trash"
+    const val FOLDER_EMPTY = "folder-empty"
+    const val FOLDER_REFRESH = "folder-refresh"
+    const val PHOTO_ORDER = "photo-order"
+    fun photoOrder(order: PhotoOrder) = "photo-order:$order"
     const val HOME_ABOUT = "home-about"
     const val ABOUT = "about"
     const val ABOUT_VERSION = "about-version"

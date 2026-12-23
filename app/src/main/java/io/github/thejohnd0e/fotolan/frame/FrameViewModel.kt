@@ -6,7 +6,7 @@ import io.github.thejohnd0e.fotolan.library.LibraryFailure
 import io.github.thejohnd0e.fotolan.library.PhotoLibrary
 import io.github.thejohnd0e.fotolan.library.PhotoRef
 import io.github.thejohnd0e.fotolan.settings.SlideshowSettings
-import io.github.thejohnd0e.fotolan.browse.orderFolder
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.library.LibraryException
 import io.github.thejohnd0e.fotolan.viewer.PhotoDecodeException
 import io.github.thejohnd0e.fotolan.viewer.Viewport
@@ -53,6 +53,8 @@ class FrameViewModel<T : Any>(
     private val load: suspend (PhotoRef, Viewport) -> T,
     private val random: Random = Random.Default,
     private val settings: suspend () -> SlideshowSettings = { SlideshowSettings() },
+    /** The order of the photos when they are not shuffled. */
+    private val order: suspend () -> PhotoOrder = { PhotoOrder.DEFAULT },
 ) : ViewModel() {
     private val _state = MutableStateFlow<FrameState<T>>(FrameState.Idle)
     val state: StateFlow<FrameState<T>> = _state.asStateFlow()
@@ -147,7 +149,7 @@ class FrameViewModel<T : Any>(
         job = viewModelScope.launch {
             if (cycle == null) {
                 val photos = try {
-                    orderFolder(library.list(folder)).photos
+                    order().sort(library.list(folder).photos)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: LibraryException) {

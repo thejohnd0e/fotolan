@@ -1,5 +1,6 @@
 package io.github.thejohnd0e.fotolan.browse
 
+import io.github.thejohnd0e.fotolan.library.FileStamp
 import io.github.thejohnd0e.fotolan.library.FolderContents
 import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.ShareId
@@ -42,5 +43,23 @@ class FolderOrderingTest {
         for (name in listOf("a.heic", "b.gif", "c.txt", "jpg", "d.jpg.txt", "e.", "f.raw", "g.mp4", "h.bmp")) {
             assertFalse(name, SupportedPhotos.isSupported(name))
         }
+    }
+
+    @Test
+    fun photosCanBeOrderedByTheTimeTheyAppearedOrByName() {
+        val root = FolderRef.root(ShareId("s"))
+        // Copied last, though taken long ago: that is what "new" means in a folder.
+        val copied = root.photo("b.jpg", FileStamp(1, modifiedMillis = 10, createdMillis = 300))
+        val older = root.photo("a.jpg", FileStamp(1, modifiedMillis = 200, createdMillis = 100))
+        val sameTime = root.photo("C.jpg", FileStamp(1, modifiedMillis = 200, createdMillis = 100))
+        val onlyModified = root.photo("d.jpg", FileStamp(1, modifiedMillis = 150))
+        val unknown = root.photo("0.jpg")
+        val photos = listOf(unknown, sameTime, copied, older, onlyModified)
+
+        assertEquals(listOf(copied, onlyModified, older, sameTime, unknown), PhotoOrder.NEWEST.sort(photos))
+        assertEquals(listOf(older, sameTime, onlyModified, copied, unknown), PhotoOrder.OLDEST.sort(photos))
+        assertEquals(listOf(unknown, older, copied, sameTime, onlyModified), PhotoOrder.NAME.sort(photos))
+        assertEquals(PhotoOrder.NAME.sort(photos).reversed(), PhotoOrder.NAME_REVERSED.sort(photos))
+        assertEquals(PhotoOrder.entries.toSet(), generateSequence(PhotoOrder.NAME) { it.next() }.take(4).toSet())
     }
 }

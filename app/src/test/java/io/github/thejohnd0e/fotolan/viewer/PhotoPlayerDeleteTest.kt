@@ -2,6 +2,7 @@
 
 package io.github.thejohnd0e.fotolan.viewer
 
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.LibraryException
 import io.github.thejohnd0e.fotolan.library.LibraryFailure
@@ -172,5 +173,19 @@ class PhotoPlayerDeleteTest {
         assertFalse(vm.canDelete)
         assertEquals(photos, vm.state.value!!.photos)
         assertNull(vm.deletion.value)
+    }
+
+    @Test
+    fun undoAfterAnotherOrderPutsThePhotoInItsNewPlace() = runTest(main.dispatcher.scheduler) {
+        val vm = viewModel()
+        vm.open(photos, photos[0], viewport)
+        advanceUntilIdle()
+        vm.delete()
+        advanceUntilIdle()
+        vm.reorder(PhotoOrder.NAME_REVERSED)
+        vm.undo()
+        advanceUntilIdle()
+        assertEquals(photos.reversed(), vm.state.value!!.photos)
+        assertEquals(photos[0], vm.state.value!!.photo)
     }
 }

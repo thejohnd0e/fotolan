@@ -2,6 +2,9 @@ package io.github.thejohnd0e.fotolan.ui
 
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.semantics.getOrNull
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -184,6 +187,13 @@ class BrowseFlowTest {
         entry("d:Sub").performClick()
         compose.waitUntil(5_000) { gone(TestTags.ENTRIES) }
         assertTrue(gone(TestTags.FRAME_START))
+
+        // Even an empty folder can be pulled down to look for new photos.
+        waitFor(TestTags.FOLDER_EMPTY)
+        val listed = deps.listed.size
+        compose.onNodeWithTag(TestTags.FOLDER_EMPTY).performTouchInput { swipeDown(startY = top + 5f, endY = bottom - 5f) }
+        compose.waitUntil(5_000) { deps.listed.size > listed }
+        assertEquals(deps.root.child("Sub"), deps.listed.last())
         pressBack()
 
         compose.waitUntil(5_000) { deps.listed.contains(deps.root.child("Sub")) } // its cover was looked for
@@ -339,4 +349,79 @@ class BrowseFlowTest {
         viewer.performTouchInput { swipeLeft() }
         compose.waitUntil(5_000) { viewerPosition() == "12 / 60" }
     }
+
+    @Test
+    fun pullingDownBringsNewPhotosToTheTopAlsoAfterViewingAnOldOne() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("p:p45.jpg")
+        entry("p:p45.jpg").performClick()
+        pressBack()
+        compose.onNodeWithTag(TestTags.ENTRIES).performScrollToKey("d:Sub")
+
+        deps.arrived += "z-new.jpg"
+        compose.onNodeWithTag(TestTags.ENTRIES).performTouchInput { swipeDown(startY = top + 5f, endY = bottom - 5f) }
+        waitFor(TestTags.entry("p:z-new.jpg"))
+        entry("p:z-new.jpg").assertIsDisplayed()
+        entry("d:Sub").assertIsDisplayed()
+        entry("p:z-new.jpg").performClick()
+        compose.onNodeWithTag(TestTags.VIEWER_POSITION).assertTextEquals("1 / 61")
+    }
+
+    @Test
+    fun touchOrderIsChosenInTheFolderAndInTheViewer() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        compose.onNodeWithTag(TestTags.PHOTO_ORDER).performClick()
+        waitFor(TestTags.photoOrder(PhotoOrder.NAME_REVERSED))
+        compose.onNodeWithTag(TestTags.photoOrder(PhotoOrder.NAME_REVERSED)).performClick()
+        waitFor(TestTags.entry("p:p59.jpg"))
+        entry("p:p59.jpg").assertIsDisplayed().performClick()
+        assertEquals("1 / 60", viewerPosition())
+
+        // The photo stays on screen and moves to its place in the new order.
+        compose.onNodeWithTag(TestTags.PHOTO_ORDER).performClick()
+        waitFor(TestTags.photoOrder(PhotoOrder.NAME))
+        compose.onNodeWithTag(TestTags.photoOrder(PhotoOrder.NAME)).performClick()
+        compose.waitUntil(5_000) { viewerPosition() == "60 / 60" }
+        compose.waitForIdle()
+        assertEquals("60 / 60", viewerPosition())
+        compose.onNodeWithTag(TestTags.VIEWER).performTouchInput { swipeRight() }
+        compose.waitUntil(5_000) { viewerPosition() == "59 / 60" }
+        pressBack()
+        waitFor(TestTags.entry("p:p58.jpg"))
+        entry("p:p58.jpg").assertIsDisplayed()
+    }
+
+    @Test
+    fun tvRefreshesAndSortsWithTheRemote() {
+        // The size of a TV: the buttons above the photos need its width.
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(960.dp, 540.dp))) { TvRoot(deps) }
+        }
+        openShare()
+        compose.waitUntil(5_000) { focused(TestTags.entry("d:Sub")) }
+        entry("d:Sub").performKeyInput { pressKey(Key.DirectionUp) }
+        listOf(TestTags.FRAME_START, TestTags.FOLDER_FAVORITE, TestTags.PHOTO_ORDER).forEach {
+            compose.waitUntil(5_000) { focused(it) }
+            compose.onNodeWithTag(it).performKeyInput { pressKey(Key.DirectionRight) }
+        }
+        compose.waitUntil(5_000) { focused(TestTags.FOLDER_REFRESH) }
+
+        deps.arrived += "z-new.jpg"
+        compose.onNodeWithTag(TestTags.FOLDER_REFRESH).performKeyInput { pressKey(Key.DirectionCenter) }
+        waitFor(TestTags.entry("p:z-new.jpg"))
+        entry("p:z-new.jpg").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.FOLDER_REFRESH).assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+
+        // Newest, oldest, by name, by name backwards.
+        compose.waitUntil(5_000) { focused(TestTags.PHOTO_ORDER) }
+        repeat(3) { compose.onNodeWithTag(TestTags.PHOTO_ORDER).performKeyInput { pressKey(Key.DirectionCenter) }; compose.waitForIdle() }
+        waitFor(TestTags.entry("p:p59.jpg"))
+        assertEquals(PhotoOrder.NAME_REVERSED, runBlocking { deps.frameSettings.photoOrder.first() })
+        compose.onNodeWithTag(TestTags.PHOTO_ORDER).assertIsFocused()
+    }
+
+    private fun focused(tag: String) =
+        compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().singleOrNull()?.config?.getOrNull(SemanticsProperties.Focused) == true
 }

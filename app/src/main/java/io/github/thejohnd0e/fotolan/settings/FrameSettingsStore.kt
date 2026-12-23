@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.thejohnd0e.fotolan.browse.NameOrder
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.ShareId
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,15 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
             )
         }
         .distinctUntilChanged()
+
+    /** The order of photos in every folder, in the viewer and in slideshows that are not shuffled. */
+    val photoOrder: Flow<PhotoOrder> = dataStore.data
+        .map { prefs -> PhotoOrder.entries.firstOrNull { it.name == prefs[ORDER] } ?: PhotoOrder.DEFAULT }
+        .distinctUntilChanged()
+
+    suspend fun setPhotoOrder(order: PhotoOrder) {
+        dataStore.edit { it[ORDER] = order.name }
+    }
 
     /** Deleting a photo also deletes its RAW and sidecar files; on unless turned off. */
     val deleteCompanions: Flow<Boolean> = dataStore.data
@@ -95,6 +105,7 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
         private val SHUFFLE = booleanPreferencesKey("shuffle")
         private val SECONDS = intPreferencesKey("seconds")
         private val COMPANIONS = booleanPreferencesKey("delete-companions")
+        private val ORDER = stringPreferencesKey("photo-order")
         private val SAVED = stringSetPreferencesKey("saved")
         private val STARTUP = stringPreferencesKey("startup")
         private const val SEPARATOR = '/'

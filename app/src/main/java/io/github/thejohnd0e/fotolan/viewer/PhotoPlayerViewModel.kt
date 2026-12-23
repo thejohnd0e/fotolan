@@ -2,6 +2,7 @@ package io.github.thejohnd0e.fotolan.viewer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.frame.FrameStop
 import io.github.thejohnd0e.fotolan.frame.ShuffleCycle
 import io.github.thejohnd0e.fotolan.library.LibraryException
@@ -105,6 +106,9 @@ class PhotoPlayerViewModel<T : Any>(
     private var playJob: Job? = null
     private var cycle: ShuffleCycle? = null
     private var cycleShuffled = false
+
+    /** Chosen while the viewer is open; null: the photos are as [open] got them. */
+    private var order: PhotoOrder? = null
     private val failedSinceShown = mutableSetOf<PhotoRef>()
     private val recent = object : LinkedHashMap<PhotoRef, T>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PhotoRef, T>) = size > RECENT_SIZE
@@ -114,6 +118,7 @@ class PhotoPlayerViewModel<T : Any>(
         val index = photos.indexOf(selected)
         require(index >= 0) { "Selected photo is not in the list" }
         reset()
+        order = null
         this.viewport = viewport
         show(ViewerState(photos, index, ImageState.Loading))
     }
@@ -204,7 +209,8 @@ class PhotoPlayerViewModel<T : Any>(
                     if (s == null) {
                         show(ViewerState(listOf(done.photo), 0, ImageState.Loading))
                     } else {
-                        val photos = s.photos.toMutableList().apply { add(minOf(done.index, size), done.photo) }
+                        val list = s.photos.toMutableList().apply { add(minOf(done.index, size), done.photo) }
+                        val photos = order?.sort(list) ?: list // its old place was in the old order
                         cycle = null
                         show(s.copy(photos = photos, index = photos.indexOf(done.photo), playing = false, stop = null))
                     }
@@ -258,6 +264,16 @@ class PhotoPlayerViewModel<T : Any>(
         if (_state.value?.playing == true) restartTimer()
     }
 
+    /** Puts the photos in [order]. The photo on screen stays, and goes on from its new place. */
+    fun reorder(order: PhotoOrder) {
+        this.order = order
+        val s = _state.value ?: return
+        val photos = order.sort(s.photos)
+        cycle = null
+        _state.value = s.copy(photos = photos, index = photos.indexOf(s.photo))
+        if (s.playing) restartTimer()
+    }
+
     fun close() {
         reset()
         _state.value = null
@@ -287,7 +303,7 @@ class PhotoPlayerViewModel<T : Any>(
             loadJob = viewModelScope.launch {
                 val image = loadImage(photo)
                 ensureActive()
-                _state.update { s -> if (s != null && s.photos == target.photos && s.index == target.index) s.copy(image = image) else s }
+                _state.update { s -> if (s != null && s.photo == photo) s.copy(image = image) else s }
             }
         }
         if (target.playing) restartTimer() else playJob?.cancel()

@@ -208,7 +208,7 @@ class SmbPhotoLibrary(
     private fun batchTime() = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT)
 
     private fun RemoteEntry.stamp(): FileStamp? =
-        if (size != null && modifiedMillis != null) FileStamp(size, modifiedMillis) else null
+        if (size != null && modifiedMillis != null) FileStamp(size, modifiedMillis, createdMillis) else null
 
     private suspend fun <T> onShare(id: ShareId, block: (SmbShareSession) -> T): T =
         onRoot(id) { share, base -> block(share.under(base)) }

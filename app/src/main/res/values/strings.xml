@@ -181,4 +181,13 @@
     <string name="update_text">FotoLAN %1$s is downloaded and ready to install.</string>
     <string name="update_install">Install</string>
     <string name="update_later">Later</string>
+
+    <!-- Order of photos, refreshing -->
+    <string name="photo_order">Sort</string>
+    <string name="order_newest">Newest first</string>
+    <string name="order_oldest">Oldest first</string>
+    <string name="order_name">Name A–Z</string>
+    <string name="order_name_reversed">Name Z–A</string>
+    <string name="refresh">Refresh</string>
+    <string name="refreshing">Refreshing…</string>
 </resources>

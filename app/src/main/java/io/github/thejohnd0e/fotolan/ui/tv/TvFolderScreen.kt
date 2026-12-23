@@ -54,6 +54,7 @@ import androidx.tv.material3.Text
 import io.github.thejohnd0e.fotolan.R
 import io.github.thejohnd0e.fotolan.browse.FolderEntry
 import io.github.thejohnd0e.fotolan.browse.FolderState
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.browse.entries
 import io.github.thejohnd0e.fotolan.library.FolderContents
 import io.github.thejohnd0e.fotolan.library.FolderRef
@@ -73,6 +74,7 @@ import io.github.thejohnd0e.fotolan.ui.folderCount
 import io.github.thejohnd0e.fotolan.ui.folderPreview
 import io.github.thejohnd0e.fotolan.ui.folderState
 import io.github.thejohnd0e.fotolan.ui.folderTitle
+import io.github.thejohnd0e.fotolan.ui.photoOrderName
 import io.github.thejohnd0e.fotolan.ui.windowViewport
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,7 +88,7 @@ internal fun TvFolderScreen(app: FotoLanApp, folder: FolderRef) {
         Text(folderTitle(app, folder), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(16.dp))
         when (state) {
-            is FolderState.Loaded -> Text(stringResource(R.string.browse_empty), style = MaterialTheme.typography.bodyLarge)
+            is FolderState.Loaded -> EmptyPane(app)
             is FolderState.Failed -> FailurePane(
                 message = failureMessage(state.failure),
                 onRetry = app.browse::retry,
@@ -112,6 +114,8 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
     val scope = rememberCoroutineScope()
     val viewport = windowViewport()
     val attempt = folderAttempt(app)
+    val order by app.photoOrder.collectAsStateWithLifecycle(initialValue = PhotoOrder.DEFAULT)
+    val refreshing by app.browse.refreshing.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf<FolderMenu?>(null) }
     var photoMenu by remember { mutableStateOf<PhotoRef?>(null) }
     val focus = remember { TvFocus { app.browse.rememberFocus(folder, it) } }
@@ -124,7 +128,8 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
     // Give focus to what the user left here, or to the first entry; also when the focused one is gone.
     val keys = remember(contents) { contents.entries().map { it.key } }
     LaunchedEffect(keys, menu == null && photoMenu == null) {
-        fun exists(key: String?) = key == FAVORITE_ACTION || key == TRASH_ACTION || (key == FRAME_ACTION && hasPhotos) || key in keys
+        fun exists(key: String?) = key == FAVORITE_ACTION || key == TRASH_ACTION || key == REFRESH_ACTION ||
+            ((key == FRAME_ACTION || key == ORDER_ACTION) && hasPhotos) || key in keys
         if (menu != null || photoMenu != null || exists(focus.current)) return@LaunchedEffect
         val target = app.browse.focusKey(folder)?.takeIf(::exists) ?: keys.first()
         val entry = keys.indexOf(target)
@@ -185,6 +190,10 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
                         null
                     },
                     onFavorite = { favorite -> scope.launch { settings.setSaved(folder, favorite) } },
+                    order = order.takeIf { hasPhotos },
+                    onOrder = { scope.launch { app.setPhotoOrder(it) } },
+                    refreshing = refreshing,
+                    onRefresh = app.browse::refresh,
                     onTrash = { app.navigator.trash(folder.shareId) },
                 )
             }
@@ -265,7 +274,10 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, contents: FolderConte
     }
 }
 
-/** The name of the folder and what can be done with it; [onSlideshow] is null without photos. */
+/**
+ * The name of the folder and, below it, what can be done with it; [onSlideshow] and [order] are null
+ * without photos. The order button goes through the orders one by one.
+ */
 @Composable
 private fun Header(
     title: String,
@@ -274,12 +286,22 @@ private fun Header(
     focus: TvFocus,
     onSlideshow: (() -> Unit)?,
     onFavorite: (favorite: Boolean) -> Unit,
+    order: PhotoOrder?,
+    onOrder: (PhotoOrder) -> Unit,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     onTrash: () -> Unit,
 ) {
-    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 24.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(count, style = MaterialTheme.typography.bodyLarge, color = Brand.Muted)
+    Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+            )
+            Text(count, modifier = Modifier.alignByBaseline(), maxLines = 1, style = MaterialTheme.typography.bodyLarge, color = Brand.Muted)
         }
         // Up from any photo lands on the slideshow, not on whichever button is nearer.
         val first = focus.requester(if (onSlideshow != null) FRAME_ACTION else FAVORITE_ACTION)
@@ -307,6 +329,18 @@ private fun Header(
                 )
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(if (favorite) R.string.favorite_on else R.string.favorite_add))
+            }
+            if (order != null) {
+                Button(onClick = { onOrder(order.next()) }, modifier = focus.modifier(ORDER_ACTION).testTag(TestTags.PHOTO_ORDER)) {
+                    Icon(painterResource(R.drawable.ic_sort), contentDescription = stringResource(R.string.photo_order), modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(photoOrderName(order))
+                }
+            }
+            Button(onClick = onRefresh, modifier = focus.modifier(REFRESH_ACTION).testTag(TestTags.FOLDER_REFRESH)) {
+                Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh))
             }
             Button(onClick = onTrash, modifier = focus.modifier(TRASH_ACTION).testTag(TestTags.FOLDER_TRASH)) {
                 Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -349,6 +383,19 @@ private fun UnreadablePhoto(name: String) {
     }
 }
 
+/** Nothing here yet; what was just copied to the server appears after a refresh. */
+@Composable
+private fun EmptyPane(app: FotoLanApp) {
+    val refreshing by app.browse.refreshing.collectAsStateWithLifecycle()
+    val focus = remember { FocusRequester() }
+    Text(stringResource(R.string.browse_empty), style = MaterialTheme.typography.bodyLarge)
+    Spacer(Modifier.height(16.dp))
+    Button(onClick = app.browse::refresh, modifier = Modifier.focusRequester(focus).testTag(TestTags.FOLDER_REFRESH)) {
+        Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh))
+    }
+    RequestFocusOnShow(focus, Unit)
+}
+
 @Composable
 private fun FailurePane(message: String, onRetry: () -> Unit, onEditShare: (() -> Unit)?) {
     val focus = remember { FocusRequester() }
@@ -366,5 +413,7 @@ private fun FailurePane(message: String, onRetry: () -> Unit, onEditShare: (() -
 private const val COLUMNS = 5
 private const val FRAME_ACTION = "a:frame"
 private const val FAVORITE_ACTION = "a:favorite"
+private const val ORDER_ACTION = "a:order"
+private const val REFRESH_ACTION = "a:refresh"
 private const val TRASH_ACTION = "a:trash"
 

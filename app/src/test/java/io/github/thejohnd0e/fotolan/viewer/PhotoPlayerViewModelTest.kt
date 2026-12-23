@@ -2,6 +2,7 @@
 
 package io.github.thejohnd0e.fotolan.viewer
 
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.LibraryException
 import io.github.thejohnd0e.fotolan.library.LibraryFailure
@@ -310,5 +311,35 @@ class PhotoPlayerViewModelTest {
         advanceUntilIdle()
         assertEquals(0, vm.state.value!!.index)
         assertEquals(1, loads.size)
+    }
+
+    @Test
+    fun anotherOrderKeepsThePhotoOnScreen() = runTest(main.dispatcher.scheduler) {
+        val slow = CompletableDeferred<Unit>()
+        gates[photos[0]] = slow
+        val vm = viewModel()
+        vm.open(photos, photos[0], viewport)
+        runCurrent()
+
+        vm.reorder(PhotoOrder.NAME_REVERSED) // while the photo still loads
+        assertEquals(photos[0], vm.state.value!!.photo)
+        assertEquals(2, vm.state.value!!.index)
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ViewerState(photos.reversed(), 2, ImageState.Ready("image:a.jpg")), vm.state.value)
+        assertEquals("not loaded again", 1, loads.size)
+
+        vm.previous()
+        advanceUntilIdle()
+        assertEquals(photos[1], vm.state.value!!.photo)
+
+        // Playing goes on in the new order: after b comes c.
+        vm.play()
+        runCurrent()
+        vm.reorder(PhotoOrder.NAME)
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertEquals(photos[2], vm.state.value!!.photo)
+        vm.pause()
     }
 }

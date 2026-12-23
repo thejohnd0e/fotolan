@@ -2,6 +2,7 @@
 
 package io.github.thejohnd0e.fotolan.browse
 
+import io.github.thejohnd0e.fotolan.library.FileStamp
 import io.github.thejohnd0e.fotolan.library.FolderContents
 import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.LibraryFailure
@@ -9,6 +10,7 @@ import io.github.thejohnd0e.fotolan.library.ShareId
 import io.github.thejohnd0e.fotolan.testing.FakePhotoLibrary
 import io.github.thejohnd0e.fotolan.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -183,5 +185,30 @@ class BrowseViewModelTest {
         vm.rememberFocus(sub, "d:x")
         assertEquals("p:a.jpg", vm.focusKey(root))
         assertEquals("d:x", vm.focusKey(sub))
+    }
+
+    @Test
+    fun newPhotosComeFirstAfterARefreshAndAnotherOrderAppliesAtOnce() = runTest(main.dispatcher.scheduler) {
+        fun photo(name: String, created: Long) = root.photo(name, FileStamp(1, 0, created))
+        library.contents[root] = FolderContents(emptyList(), listOf(photo("a.jpg", 1), photo("b.jpg", 2)))
+        val order = MutableStateFlow(PhotoOrder.NEWEST)
+        val vm = BrowseViewModel(listings, order)
+        vm.openFolder(root)
+        advanceUntilIdle()
+        assertEquals(listOf("b.jpg", "a.jpg"), photos(vm))
+
+        library.contents[root] = FolderContents(emptyList(), listOf(photo("0.jpg", 3), photo("a.jpg", 1), photo("b.jpg", 2)))
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("0.jpg", "b.jpg", "a.jpg"), photos(vm))
+
+        order.value = PhotoOrder.NAME_REVERSED
+        advanceUntilIdle()
+        assertEquals(listOf("b.jpg", "a.jpg", "0.jpg"), photos(vm))
+        assertEquals("no new listing", 2, library.listed.size)
+
+        // A photo put back finds its place in this order.
+        vm.edit(root) { it.copy(photos = it.photos + photo("aa.jpg", 0)) }
+        assertEquals(listOf("b.jpg", "aa.jpg", "a.jpg", "0.jpg"), photos(vm))
     }
 }

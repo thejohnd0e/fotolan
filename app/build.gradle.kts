@@ -26,8 +26,8 @@ android {
         applicationId = "io.github.thejohnd0e.fotolan"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.6.0"
+        versionCode = 18
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

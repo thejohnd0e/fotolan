@@ -190,7 +190,7 @@ private fun ViewerScreen(app: FotoLanApp) {
     val deletion by app.viewer.deletion.collectAsStateWithLifecycle()
     DeletionTimeout(app, deletion)
     val state = current ?: return NoPhotosLeft(app, deletion)
-    val zoom = remember(state.index) { PhotoZoom() }
+    val zoom = remember(state.photo) { PhotoZoom() }
     var controls by rememberSaveable { mutableStateOf(true) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
@@ -221,7 +221,7 @@ private fun ViewerScreen(app: FotoLanApp) {
                 )
             },
     ) {
-        // A deleted or restored photo changes the list: the pager starts afresh on the photo shown.
+        // A deleted or restored photo or another order changes the list: the pager starts afresh on the photo shown.
         if (state.playing) PlayingPhoto(app, state) else key(state.photos) { PagedPhotos(app, state, zoom) }
         PlayFlash(flash)
         if (controls) {
@@ -241,6 +241,7 @@ private fun ViewerScreen(app: FotoLanApp) {
                         modifier = Modifier.testTag(TestTags.VIEWER_POSITION),
                     )
                 }
+                if (state.photos.size > 1) PhotoOrderButton(app, tint = Color.White)
             }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {

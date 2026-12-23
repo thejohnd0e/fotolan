@@ -15,6 +15,7 @@ import io.github.thejohnd0e.fotolan.smb.FolderLister
 import io.github.thejohnd0e.fotolan.smb.ShareLister
 import io.github.thejohnd0e.fotolan.smb.SharedFolder
 import io.github.thejohnd0e.fotolan.browse.FolderPreviews
+import io.github.thejohnd0e.fotolan.library.FileStamp
 import io.github.thejohnd0e.fotolan.library.FolderContents
 import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.LibraryException
@@ -142,12 +143,16 @@ class FakeAppDependencies : AppDependencies {
             if (folder.shareId in offline) throw LibraryException(LibraryFailure.UNREACHABLE)
             if (folder.segments.lastOrNull() == "gone") throw LibraryException(LibraryFailure.MISSING)
             if (folder != root) return FolderContents(emptyList(), emptyList())
-            return FolderContents(listOf(root.child("Sub")).filterNot { "Sub" in trashed }, (0 until 60).map { "p%02d.jpg".format(it) }.filterNot { it in trashed }.map(root::photo))
+            return FolderContents(listOf(root.child("Sub")).filterNot { "Sub" in trashed }, (0 until 60).map { "p%02d.jpg".format(it) }.filterNot { it in trashed }.map { root.photo(it) } +
+                arrived.map { root.photo(it, FileStamp(1, 1, createdMillis = 1)) })
         }
 
         override suspend fun readTo(photo: PhotoRef, destination: OutputStream, maxBytes: Long) = error("unused")
         override suspend fun readStart(photo: PhotoRef, maxBytes: Int): ByteArray = error("unused")
     }
+
+    /** Photos copied into the root meanwhile; the only ones with a time, so they are the newest. */
+    val arrived = CopyOnWriteArrayList<String>()
 
     /** Names of root photos in the trash, newest last; while [deleteDenied], the server refuses. */
     val trashed = CopyOnWriteArrayList<String>()

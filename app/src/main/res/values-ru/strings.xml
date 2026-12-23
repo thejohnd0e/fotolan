@@ -192,4 +192,13 @@
     <string name="update_text">FotoLAN %1$s скачан и готов к установке.</string>
     <string name="update_install">Установить</string>
     <string name="update_later">Позже</string>
+
+    <!-- Order of photos, refreshing -->
+    <string name="photo_order">Сортировка</string>
+    <string name="order_newest">Сначала новые</string>
+    <string name="order_oldest">Сначала старые</string>
+    <string name="order_name">Имя А–Я</string>
+    <string name="order_name_reversed">Имя Я–А</string>
+    <string name="refresh">Обновить</string>
+    <string name="refreshing">Обновляю…</string>
 </resources>

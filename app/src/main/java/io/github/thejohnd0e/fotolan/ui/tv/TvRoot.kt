@@ -13,6 +13,8 @@ import io.github.thejohnd0e.fotolan.ui.PlayFlash
 import io.github.thejohnd0e.fotolan.ui.KeepScreenOn
 import io.github.thejohnd0e.fotolan.ui.Flash
 import io.github.thejohnd0e.fotolan.settings.SlideshowSettings
+import androidx.tv.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.tv.material3.Button
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
@@ -81,6 +83,8 @@ import io.github.thejohnd0e.fotolan.ui.DeletionTimeout
 import io.github.thejohnd0e.fotolan.ui.deletionMessage
 import io.github.thejohnd0e.fotolan.viewer.Deletion
 import io.github.thejohnd0e.fotolan.ui.photoErrorMessage
+import io.github.thejohnd0e.fotolan.ui.photoOrderName
+import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.ui.rememberFotoLanApp
 import io.github.thejohnd0e.fotolan.ui.shareFormViewModel
 import io.github.thejohnd0e.fotolan.ui.windowViewport
@@ -355,7 +359,7 @@ private fun ViewerCaption(state: ViewerState<Bitmap>) {
     }
 }
 
-/** Opened with Down: the slideshow switch, time per photo and order, and Delete. Up or Back closes it. */
+/** Opened with Down: the slideshow switch, time per photo and order, Delete, and how the folder is sorted. Up or Back closes it. */
 @Composable
 private fun SlideshowPanel(
     app: FotoLanApp,
@@ -366,6 +370,7 @@ private fun SlideshowPanel(
     onClose: () -> Unit,
 ) {
     val settings by app.slideshow.collectAsStateWithLifecycle(initialValue = SlideshowSettings())
+    val order by app.photoOrder.collectAsStateWithLifecycle(initialValue = PhotoOrder.DEFAULT)
     val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
     RequestFocusOnShow(first, Unit)
@@ -373,7 +378,7 @@ private fun SlideshowPanel(
         Modifier
             .fillMaxWidth()
             .background(Color(0xE6000000))
-            .padding(horizontal = 48.dp, vertical = 20.dp)
+            .padding(horizontal = 32.dp, vertical = 20.dp)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     onClose()
@@ -383,9 +388,10 @@ private fun SlideshowPanel(
                 }
             },
     ) {
-        Text(stringResource(if (canPlay) R.string.frame_start else R.string.delete_photo), color = Color.White)
+        Text(stringResource(if (canPlay) R.string.frame_start else R.string.delete_photo), color = Color.White, modifier = Modifier.padding(start = 16.dp))
         Spacer(Modifier.size(12.dp))
-        Row(Modifier.focusRow().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The padding scrolls along: without it the focused button, which grows, is cut off at the ends.
+        Row(Modifier.focusRow().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (canPlay) {
                 Button(onClick = onToggle, modifier = Modifier.focusRequester(first).testTag(TestTags.VIEWER_PLAY)) {
                     Text(stringResource(if (playing) R.string.viewer_pause else R.string.frame_start))
@@ -404,6 +410,16 @@ private fun SlideshowPanel(
                     onClick = onDelete,
                     modifier = (if (canPlay) Modifier else Modifier.focusRequester(first)).testTag(TestTags.VIEWER_DELETE),
                 ) { Text(stringResource(R.string.delete_photo)) }
+            }
+            if (canPlay) {
+                Button(
+                    onClick = { scope.launch { app.setPhotoOrder(order.next()) } },
+                    modifier = Modifier.testTag(TestTags.PHOTO_ORDER),
+                ) {
+                    Icon(painterResource(R.drawable.ic_sort), contentDescription = stringResource(R.string.photo_order), modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(photoOrderName(order))
+                }
             }
         }
     }

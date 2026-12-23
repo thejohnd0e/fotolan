@@ -13,6 +13,39 @@ fun orderFolder(contents: FolderContents): FolderContents = FolderContents(
     photos = contents.photos.sortedWith(compareBy(NameOrder) { it.name }),
 )
 
+/** How the photos of a folder are ordered; folders always come first, by name. */
+enum class PhotoOrder {
+    NEWEST,
+    OLDEST,
+    NAME,
+    NAME_REVERSED;
+
+    /** The next one, wrapping around: on TV one button goes through them. */
+    fun next(): PhotoOrder = entries[(ordinal + 1) % entries.size]
+
+    /**
+     * [photos] in this order, whatever order they come in. By time means when a file appeared in the folder,
+     * else when it was changed; files without either come last, and equal ones are ordered by name.
+     */
+    fun sort(photos: List<PhotoRef>): List<PhotoRef> = photos.sortedWith(comparator)
+
+    private val comparator: Comparator<PhotoRef>
+        get() {
+            val byName = compareBy<PhotoRef, String>(NameOrder) { it.name }
+            return when (this) {
+                NEWEST -> compareByDescending<PhotoRef> { it.time ?: Long.MIN_VALUE }.then(byName)
+                OLDEST -> compareBy<PhotoRef> { it.time ?: Long.MAX_VALUE }.then(byName)
+                NAME -> byName
+                NAME_REVERSED -> byName.reversed()
+            }
+        }
+
+    companion object {
+        val DEFAULT = NEWEST
+        private val PhotoRef.time: Long? get() = stamp?.run { createdMillis ?: modifiedMillis }
+    }
+}
+
 /** One row of a folder listing. [key] is stable and exact: "A.jpg" and "a.jpg" get different keys. */
 sealed interface FolderEntry {
     val key: String

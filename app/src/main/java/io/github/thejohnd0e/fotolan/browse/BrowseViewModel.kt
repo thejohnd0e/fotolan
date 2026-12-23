@@ -14,13 +14,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface FolderState {
     data object Idle : FolderState
     data class Loading(val folder: FolderRef) : FolderState
-    data class Loaded(val folder: FolderRef, val contents: FolderContents) : FolderState
+
+    /** The photos of [contents] are in [order]. */
+    data class Loaded(val folder: FolderRef, val contents: FolderContents, val order: PhotoOrder = PhotoOrder.DEFAULT) : FolderState
     data class Failed(val folder: FolderRef, val failure: LibraryFailure) : FolderState
 }
 
@@ -35,9 +39,13 @@ private val FolderState.folder: FolderRef?
 /**
  * Shows one folder at a time. A folder that was listed before appears at once, exactly as it was; if
  * that was a while ago, changes on the server are then picked up quietly. [retry] and [refresh] always
- * ask the server. Also remembers, per folder, which entry should get focus when it is shown again.
+ * ask the server. Photos are in the chosen [order]; a new choice reorders the folder on screen at once.
+ * Also remembers, per folder, which entry should get focus when it is shown again.
  */
-class BrowseViewModel(private val listings: FolderListings) : ViewModel() {
+class BrowseViewModel(
+    private val listings: FolderListings,
+    order: Flow<PhotoOrder> = flowOf(PhotoOrder.DEFAULT),
+) : ViewModel() {
     private val _state = MutableStateFlow<FolderState>(FolderState.Idle)
     val state: StateFlow<FolderState> = _state.asStateFlow()
 
@@ -53,6 +61,17 @@ class BrowseViewModel(private val listings: FolderListings) : ViewModel() {
 
     private val focusKeys = mutableMapOf<FolderRef, String>()
     private var job: Job? = null
+    private var order = PhotoOrder.DEFAULT
+
+    init {
+        viewModelScope.launch {
+            order.collect { chosen ->
+                this@BrowseViewModel.order = chosen
+                val current = _state.value
+                if (current is FolderState.Loaded && current.order != chosen) _state.value = loaded(current.folder, current.contents)
+            }
+        }
+    }
 
     fun openFolder(folder: FolderRef) {
         val current = _state.value
@@ -66,7 +85,7 @@ class BrowseViewModel(private val listings: FolderListings) : ViewModel() {
             load(folder)
         } else {
             stop()
-            _state.value = FolderState.Loaded(folder, known)
+            _state.value = loaded(folder, known)
             if (!listings.isFresh(folder)) updateQuietly(folder)
         }
     }
@@ -90,7 +109,7 @@ class BrowseViewModel(private val listings: FolderListings) : ViewModel() {
     /** [folder] changed on the server, e.g. a photo was deleted: show it changed if it is on screen. */
     fun edit(folder: FolderRef, change: (FolderContents) -> FolderContents) {
         val current = _state.value
-        if (current is FolderState.Loaded && current.folder == folder) _state.value = current.copy(contents = change(current.contents))
+        if (current is FolderState.Loaded && current.folder == folder) _state.value = loaded(folder, change(current.contents))
     }
 
     /** The share was edited or deleted: what was listed with the old settings is no longer true. */
@@ -125,9 +144,12 @@ class BrowseViewModel(private val listings: FolderListings) : ViewModel() {
         }
     }
 
+    private fun loaded(folder: FolderRef, contents: FolderContents) =
+        FolderState.Loaded(folder, contents.copy(photos = order.sort(contents.photos)), order)
+
     private suspend fun list(folder: FolderRef): FolderState {
         val result = try {
-            FolderState.Loaded(folder, listings.reload(folder))
+            loaded(folder, listings.reload(folder))
         } catch (e: CancellationException) {
             throw e
         } catch (e: LibraryException) {
