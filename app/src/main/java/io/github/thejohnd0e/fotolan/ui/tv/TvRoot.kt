@@ -73,7 +73,11 @@ import io.github.thejohnd0e.fotolan.AppDependencies
 import io.github.thejohnd0e.fotolan.R
 import io.github.thejohnd0e.fotolan.ui.Brand
 import io.github.thejohnd0e.fotolan.ui.BrandDarkColors
+import io.github.thejohnd0e.fotolan.library.FolderRef
+import io.github.thejohnd0e.fotolan.ui.FollowNewPhotos
 import io.github.thejohnd0e.fotolan.ui.FotoLanApp
+import io.github.thejohnd0e.fotolan.ui.autoRefresh
+import io.github.thejohnd0e.fotolan.ui.viewerCaption
 import io.github.thejohnd0e.fotolan.ui.Screen
 import io.github.thejohnd0e.fotolan.ui.ScreenHost
 import io.github.thejohnd0e.fotolan.ui.ShareFormContent
@@ -113,7 +117,7 @@ fun TvRoot(deps: AppDependencies, freshLaunch: Boolean = false) {
                     is Screen.AddServer -> AddServerScreen(app, screen)
                     is Screen.Trash -> TrashScreen(app, screen)
                     is Screen.Folder -> TvFolderScreen(app, screen.folder)
-                    is Screen.Viewer -> ViewerScreen(app)
+                    is Screen.Viewer -> ViewerScreen(app, screen.folder)
                     is Screen.Frame -> TvFrameScreen(app, screen.folder)
                 }
             }
@@ -211,13 +215,16 @@ private fun ShareFormScreen(app: FotoLanApp, screen: Screen.EditShare) {
  * each key and hides after a few seconds.
  */
 @Composable
-private fun ViewerScreen(app: FotoLanApp) {
+private fun ViewerScreen(app: FotoLanApp, folder: FolderRef) {
     val current by app.viewer.state.collectAsStateWithLifecycle()
     val deletion by app.viewer.deletion.collectAsStateWithLifecycle()
     DeletionTimeout(app, deletion)
+    var panelOpen by rememberSaveable { mutableStateOf(false) }
+    val auto = autoRefresh(app, folder)
+    // The panel can delete the photo on screen: it must stay the same one.
+    FollowNewPhotos(app, folder, auto, hold = panelOpen || current?.playing == true || deletion != null)
     val state = current ?: return NoPhotosLeft(app, deletion)
     val focus = remember { FocusRequester() }
-    var panelOpen by rememberSaveable { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
     var captionAt by remember { mutableLongStateOf(0L) }
     var captionShown by remember { mutableStateOf(true) }
@@ -327,14 +334,14 @@ private fun ViewerScreen(app: FotoLanApp) {
                         .testTag(TestTags.VIEWER_DELETION),
                 )
             } else if (captionShown || state.stop != null) {
-                ViewerCaption(state)
+                ViewerCaption(state, viewerCaption(app, position, auto))
             }
         }
     }
 }
 
 @Composable
-private fun ViewerCaption(state: ViewerState<Bitmap>) {
+private fun ViewerCaption(state: ViewerState<Bitmap>, position: String) {
     Row(
         Modifier.fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 48.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -342,7 +349,7 @@ private fun ViewerCaption(state: ViewerState<Bitmap>) {
         Column(Modifier.weight(1f)) {
             Text(state.photo.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                stringResource(R.string.viewer_position, state.index + 1, state.photos.size),
+                position,
                 color = Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.testTag(TestTags.VIEWER_POSITION),
             )

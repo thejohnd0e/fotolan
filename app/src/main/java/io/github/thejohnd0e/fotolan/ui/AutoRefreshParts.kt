@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.thejohnd0e.fotolan.R
+import io.github.thejohnd0e.fotolan.browse.FolderState
 import io.github.thejohnd0e.fotolan.library.FolderRef
 
 // Refreshing a folder by itself, for both interfaces.
@@ -32,6 +33,25 @@ fun KeepRefreshed(app: FotoLanApp, folder: FolderRef, seconds: Int?, paused: Boo
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) { app.browse.keepUpdated(folder, seconds * 1000L) }
     }
 }
+
+/**
+ * Keeps the viewer up to date with [folder] when that refreshes by itself: while the newest photo is on screen,
+ * a newer one replaces it. Not while [hold]; what came meanwhile is shown afterwards.
+ */
+@Composable
+fun FollowNewPhotos(app: FotoLanApp, folder: FolderRef, seconds: Int?, hold: Boolean) {
+    KeepRefreshed(app, folder, seconds, paused = hold)
+    val on = seconds != null && !hold
+    LaunchedEffect(app, folder, on) {
+        if (!on) return@LaunchedEffect
+        app.browse.state.collect { if (it is FolderState.Loaded && it.folder == folder) app.viewer.update(it.contents.photos, it.order) }
+    }
+}
+
+/** "3 / 60", and how often the folder refreshes when it does so by itself. */
+@Composable
+fun viewerCaption(app: FotoLanApp, position: String, seconds: Int?): String =
+    if (seconds == null) position else stringResource(R.string.folder_summary, position, autoRefreshLabel(app, seconds))
 
 /** The name of the button: what it is for while off, how often while on, and when the server does not answer. */
 @Composable

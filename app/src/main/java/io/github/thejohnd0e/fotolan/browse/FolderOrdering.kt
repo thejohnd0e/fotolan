@@ -42,6 +42,10 @@ enum class PhotoOrder {
 
     companion object {
         val DEFAULT = NEWEST
+
+        /** The photo that comes first by [NEWEST], in whatever order [photos] are. */
+        fun newest(photos: List<PhotoRef>): PhotoRef? = photos.minWithOrNull(NEWEST.comparator)
+
         private val PhotoRef.time: Long? get() = stamp?.run { createdMillis ?: modifiedMillis }
     }
 }

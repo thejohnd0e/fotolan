@@ -109,6 +109,13 @@ class PhotoPlayerViewModel<T : Any>(
 
     /** Chosen while the viewer is open; null: the photos are as [open] got them. */
     private var order: PhotoOrder? = null
+
+    /** False after [close]: then there is nothing to [update]. */
+    private var isOpen = false
+    private var updateJob: Job? = null
+
+    /** New photos that could not be shown, e.g. broken ones. A changed file is another [PhotoRef] and gets its chance. */
+    private val passedOver = mutableSetOf<PhotoRef>()
     private val failedSinceShown = mutableSetOf<PhotoRef>()
     private val recent = object : LinkedHashMap<PhotoRef, T>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PhotoRef, T>) = size > RECENT_SIZE
@@ -118,6 +125,7 @@ class PhotoPlayerViewModel<T : Any>(
         val index = photos.indexOf(selected)
         require(index >= 0) { "Selected photo is not in the list" }
         reset()
+        isOpen = true
         order = null
         this.viewport = viewport
         show(ViewerState(photos, index, ImageState.Loading))
@@ -274,8 +282,56 @@ class PhotoPlayerViewModel<T : Any>(
         if (s.playing) restartTimer()
     }
 
+    /**
+     * The folder was listed again and has [photos], in [order]. When the newest photo is on screen, a newer one takes
+     * its place, once it is loaded: a file still being copied is tried a few times. Any other photo stays on screen.
+     * Does nothing while playing or while a deletion can be undone; call it again afterwards.
+     */
+    fun update(photos: List<PhotoRef>, order: PhotoOrder) {
+        updateJob?.cancel()
+        if (!isOpen) return
+        updateJob = viewModelScope.launch {
+            var tries = 0
+            while (true) {
+                val s = _state.value
+                if (s?.playing == true || _deletion.value != null) return@launch
+                val target = targetIn(photos, s) ?: return@launch
+                if (target == s?.photo || recent[target] != null) return@launch showIn(photos, order, s, target)
+                if (loadImage(target) is ImageState.Ready) continue // the user may have paged meanwhile: decide again
+                if (++tries < NEW_PHOTO_TRIES) {
+                    delay(NEW_PHOTO_RETRY_MILLIS)
+                } else {
+                    passedOver += target
+                    tries = 0
+                }
+            }
+        }
+    }
+
+    /** What is to be on screen when the folder has [photos] and [s] is shown now; null: nothing. */
+    private fun targetIn(photos: List<PhotoRef>, s: ViewerState<T>?): PhotoRef? {
+        val newest = PhotoOrder.newest(photos - passedOver)
+        if (s == null) return newest
+        val follows = PhotoOrder.newest(s.photos - passedOver)?.name == s.photo.name
+        return (if (follows) newest else photos.firstOrNull { it.name == s.photo.name && it !in passedOver }) ?: s.photo
+    }
+
+    /** Takes over the new list with [target] on screen, which stays in it even if it is gone from the folder. */
+    private fun showIn(photos: List<PhotoRef>, order: PhotoOrder, s: ViewerState<T>?, target: PhotoRef) {
+        this.order = order
+        val list = if (target in photos) photos else order.sort(photos.filterNot { it.name == target.name } + target)
+        val index = list.indexOf(target)
+        cycle = null
+        when {
+            s == null -> show(ViewerState(list, index, ImageState.Loading))
+            target == s.photo -> _state.value = s.copy(photos = list, index = index)
+            else -> show(s.copy(photos = list, index = index, stop = null))
+        }
+    }
+
     fun close() {
         reset()
+        isOpen = false
         _state.value = null
     }
 
@@ -288,8 +344,10 @@ class PhotoPlayerViewModel<T : Any>(
         _deletion.value = null
         loadJob?.cancel()
         playJob?.cancel()
+        updateJob?.cancel()
         cycle = null
         failedSinceShown.clear()
+        passedOver.clear()
         recent.clear()
     }
 
@@ -407,6 +465,8 @@ class PhotoPlayerViewModel<T : Any>(
 
     private companion object {
         const val RECENT_SIZE = 3
+        const val NEW_PHOTO_TRIES = 5
+        const val NEW_PHOTO_RETRY_MILLIS = 2_000L
     }
 }
 

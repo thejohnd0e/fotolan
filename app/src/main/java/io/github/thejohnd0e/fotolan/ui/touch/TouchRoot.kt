@@ -79,7 +79,11 @@ import io.github.thejohnd0e.fotolan.AppDependencies
 import io.github.thejohnd0e.fotolan.R
 import io.github.thejohnd0e.fotolan.ui.BrandDarkColors
 import io.github.thejohnd0e.fotolan.ui.BrandLightColors
+import io.github.thejohnd0e.fotolan.library.FolderRef
+import io.github.thejohnd0e.fotolan.ui.FollowNewPhotos
 import io.github.thejohnd0e.fotolan.ui.FotoLanApp
+import io.github.thejohnd0e.fotolan.ui.autoRefresh
+import io.github.thejohnd0e.fotolan.ui.viewerCaption
 import io.github.thejohnd0e.fotolan.ui.Screen
 import io.github.thejohnd0e.fotolan.ui.ScreenHost
 import io.github.thejohnd0e.fotolan.ui.ShareFormContent
@@ -115,7 +119,7 @@ fun TouchRoot(deps: AppDependencies) {
                     is Screen.AddServer -> AddServerScreen(app, screen)
                     is Screen.Trash -> TrashScreen(app, screen)
                     is Screen.Folder -> TouchFolderScreen(app, screen.folder)
-                    is Screen.Viewer -> ViewerScreen(app)
+                    is Screen.Viewer -> ViewerScreen(app, screen.folder)
                     is Screen.Frame -> TouchFrameScreen(app, screen.folder)
                 }
             }
@@ -186,12 +190,15 @@ private fun ShareFormScreen(app: FotoLanApp, screen: Screen.EditShare) {
  * screen and hides the buttons; a tap brings them back, "Pause" holds the photo.
  */
 @Composable
-private fun ViewerScreen(app: FotoLanApp) {
+private fun ViewerScreen(app: FotoLanApp, folder: FolderRef) {
     val current by app.viewer.state.collectAsStateWithLifecycle()
     val deletion by app.viewer.deletion.collectAsStateWithLifecycle()
     DeletionTimeout(app, deletion)
+    val zoom = remember(current?.photo) { PhotoZoom() }
+    val auto = autoRefresh(app, folder)
+    // A photo that is looked at closely, or about to be put back, is not taken away.
+    FollowNewPhotos(app, folder, auto, hold = zoom.zoomed || current?.playing == true || deletion != null)
     val state = current ?: return NoPhotosLeft(app, deletion)
-    val zoom = remember(state.photo) { PhotoZoom() }
     var controls by rememberSaveable { mutableStateOf(true) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
@@ -236,7 +243,7 @@ private fun ViewerScreen(app: FotoLanApp) {
                 Column(Modifier.weight(1f)) {
                     Text(state.photo.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        stringResource(R.string.viewer_position, state.index + 1, state.photos.size),
+                        viewerCaption(app, position, auto),
                         color = Color.White.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag(TestTags.VIEWER_POSITION),

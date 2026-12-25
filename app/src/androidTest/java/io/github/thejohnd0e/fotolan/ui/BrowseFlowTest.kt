@@ -31,6 +31,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -521,6 +522,67 @@ class BrowseFlowTest {
         compose.waitForIdle()
         compose.waitUntil(5_000) { !gone(TestTags.entry("p:p00.jpg")) }
         entry("p:p00.jpg").assertIsDisplayed().assertIsFocused()
+    }
+
+    private fun viewerWaitsFor(position: String, name: String) {
+        compose.waitUntil(25_000) { viewerPosition() == position }
+        compose.onNodeWithText(name).assertIsDisplayed()
+    }
+
+    @Test
+    fun touchTheNewestPhotoOnScreenGivesWayToANewerOne() {
+        runBlocking { deps.frameSettings.setAutoRefresh(deps.root, 10) }
+        deps.arrived += "z3.jpg" // of those that arrived the first by name counts as the newest
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        waitFor(TestTags.entry("p:z3.jpg"))
+        entry("p:z3.jpg").performClick()
+        viewerWaitsFor("1 / 61", "z3.jpg")
+        deps.arrived += "z2.jpg"
+        viewerWaitsFor("1 / 62", "z2.jpg")
+
+        // Zoomed in it stays, and gives way afterwards.
+        compose.onNodeWithTag(TestTags.VIEWER).performTouchInput { doubleClick(center) }
+        compose.waitForIdle()
+        deps.arrived += "z1.jpg"
+        val asked = deps.listed.size
+        Thread.sleep(12_000)
+        compose.waitForIdle()
+        assertEquals("1 / 62", viewerPosition())
+        assertEquals(asked, deps.listed.size)
+        compose.onNodeWithTag(TestTags.VIEWER).performTouchInput { doubleClick(center) }
+        viewerWaitsFor("1 / 63", "z1.jpg")
+
+        // An older photo stays on screen; only its number changes.
+        compose.onNodeWithTag(TestTags.VIEWER).performTouchInput { swipeLeft() }
+        viewerWaitsFor("2 / 63", "z2.jpg")
+        deps.arrived += "z0.jpg"
+        viewerWaitsFor("3 / 64", "z2.jpg")
+    }
+
+    @Test
+    fun tvTheNewestPhotoOnScreenGivesWayToANewerOne() {
+        runBlocking { deps.frameSettings.setAutoRefresh(deps.root, 10) }
+        deps.arrived += "z3.jpg"
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(960.dp, 540.dp))) { TvRoot(deps) }
+        }
+        openShare()
+        waitFor(TestTags.entry("p:z3.jpg"))
+        entry("p:z3.jpg").performClick()
+        compose.waitUntil(5_000) { viewerPosition() == "1 / 61" }
+        deps.arrived += "z2.jpg"
+        compose.waitUntil(25_000) { viewerPosition() == "1 / 62" }
+
+        // The panel with Delete is about the photo on screen.
+        compose.onNodeWithTag(TestTags.VIEWER).performKeyInput { pressKey(Key.DirectionDown) }
+        waitFor(TestTags.VIEWER_DELETE)
+        deps.arrived += "z1.jpg"
+        Thread.sleep(12_000)
+        compose.waitForIdle()
+        assertEquals("1 / 62", viewerPosition())
+        pressBack()
+        compose.waitUntil(25_000) { viewerPosition() == "1 / 63" }
     }
 
     @Test

@@ -3,6 +3,7 @@
 package io.github.thejohnd0e.fotolan.viewer
 
 import io.github.thejohnd0e.fotolan.browse.PhotoOrder
+import io.github.thejohnd0e.fotolan.library.FileStamp
 import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.LibraryException
 import io.github.thejohnd0e.fotolan.library.LibraryFailure
@@ -341,5 +342,121 @@ class PhotoPlayerViewModelTest {
         runCurrent()
         assertEquals(photos[2], vm.state.value!!.photo)
         vm.pause()
+    }
+
+    private fun at(name: String, created: Long, size: Long = 1) = folder.photo(name, FileStamp(size, 0, created))
+    private val old = listOf(at("b.jpg", 2), at("a.jpg", 1))
+
+    private fun PhotoPlayerViewModel<String>.update(photos: List<PhotoRef>) = update(PhotoOrder.NEWEST.sort(photos), PhotoOrder.NEWEST)
+    private val PhotoPlayerViewModel<String>.shown get() = state.value!!.let { "${it.photo.name} ${it.index + 1}/${it.photos.size}" }
+
+    @Test
+    fun aNewerPhotoReplacesTheNewestOnScreenOnceItIsLoaded() = runTest(main.dispatcher.scheduler) {
+        val vm = viewModel()
+        vm.open(old, old[0], viewport)
+        advanceUntilIdle()
+        val new = at("c.jpg", 3)
+        val slow = CompletableDeferred<Unit>()
+        gates[new] = slow
+        vm.update(old + new)
+        advanceUntilIdle()
+        assertEquals("no spinner instead of the photo", ImageState.Ready("image:b.jpg"), vm.state.value!!.image)
+        assertEquals("b.jpg 1/2", vm.shown)
+
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("c.jpg 1/3", vm.shown)
+        assertEquals(ImageState.Ready("image:c.jpg"), vm.state.value!!.image)
+
+        // Several at once: the newest of them. In any order of the folder.
+        val more = old + new + at("d.jpg", 4) + at("e.jpg", 5)
+        vm.update(PhotoOrder.OLDEST.sort(more), PhotoOrder.OLDEST)
+        advanceUntilIdle()
+        assertEquals("e.jpg 5/5", vm.shown)
+    }
+
+    @Test
+    fun anOlderPhotoStaysOnScreenWhileTheListGrows() = runTest(main.dispatcher.scheduler) {
+        val vm = viewModel()
+        vm.open(old, old[1], viewport)
+        advanceUntilIdle()
+        vm.update(old + at("c.jpg", 3))
+        advanceUntilIdle()
+        assertEquals("a.jpg 3/3", vm.shown)
+        assertEquals("nothing else is loaded", listOf(old[1]), loads)
+
+        // Gone from the folder: it stays until the user moves on.
+        vm.update(listOf(old[0], at("c.jpg", 3)))
+        advanceUntilIdle()
+        assertEquals("a.jpg 3/3", vm.shown)
+
+        // Back at the newest, it follows again.
+        vm.select(0)
+        vm.update(listOf(old[0], at("c.jpg", 3), at("d.jpg", 4)))
+        advanceUntilIdle()
+        assertEquals("d.jpg 1/3", vm.shown)
+    }
+
+    @Test
+    fun pagingAwayWhileTheNewPhotoLoadsWins() = runTest(main.dispatcher.scheduler) {
+        val vm = viewModel()
+        vm.open(old, old[0], viewport)
+        advanceUntilIdle()
+        val new = at("c.jpg", 3)
+        val slow = CompletableDeferred<Unit>()
+        gates[new] = slow
+        vm.update(old + new)
+        advanceUntilIdle()
+        vm.next()
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("a.jpg 3/3", vm.shown)
+    }
+
+    @Test
+    fun aPhotoStillBeingCopiedIsShownWhenItIsWhole() = runTest(main.dispatcher.scheduler) {
+        val vm = viewModel()
+        vm.open(old, old[0], viewport)
+        advanceUntilIdle()
+        val part = at("c.jpg", 3, size = 1)
+        failures[part] = PhotoDecodeException("cut short")
+        vm.update(old + part)
+        advanceTimeBy(3_000)
+        assertEquals("b.jpg 1/2", vm.shown)
+        failures.clear()
+        advanceUntilIdle()
+        assertEquals("c.jpg 1/3", vm.shown)
+
+        // One that never can be read does not end following; when the file changes it gets its chance.
+        val broken = at("d.jpg", 4, size = 1)
+        failures[broken] = PhotoDecodeException("bad")
+        vm.update(old + part + broken)
+        advanceUntilIdle()
+        assertEquals("c.jpg 2/4", vm.shown)
+        val whole = at("d.jpg", 4, size = 2)
+        vm.update(old + part + whole)
+        advanceUntilIdle()
+        assertEquals("d.jpg 1/4", vm.shown)
+        assertEquals(whole, vm.state.value!!.photo)
+    }
+
+    @Test
+    fun aSlideshowAndAClosedViewerAreLeftAlone() = runTest(main.dispatcher.scheduler) {
+        val vm = viewModel()
+        vm.open(old, old[0], viewport)
+        runCurrent()
+        vm.play()
+        vm.update(old + at("c.jpg", 3))
+        runCurrent()
+        assertEquals("b.jpg 1/2", vm.shown)
+        vm.pause()
+        vm.update(old + at("c.jpg", 3))
+        advanceUntilIdle()
+        assertEquals("c.jpg 1/3", vm.shown)
+
+        vm.close()
+        vm.update(old + at("d.jpg", 4))
+        advanceUntilIdle()
+        assertNull(vm.state.value)
     }
 }
