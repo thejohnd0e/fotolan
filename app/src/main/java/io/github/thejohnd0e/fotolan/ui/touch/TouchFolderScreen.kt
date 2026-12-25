@@ -86,6 +86,8 @@ import io.github.thejohnd0e.fotolan.library.FolderRef
 import io.github.thejohnd0e.fotolan.library.LibraryFailure
 import io.github.thejohnd0e.fotolan.ui.FotoLanApp
 import io.github.thejohnd0e.fotolan.ui.FrameOrigin
+import io.github.thejohnd0e.fotolan.ui.KeepRefreshed
+import io.github.thejohnd0e.fotolan.ui.autoRefresh
 import io.github.thejohnd0e.fotolan.ui.PhotoThumbnail
 import io.github.thejohnd0e.fotolan.ui.TestTags
 import io.github.thejohnd0e.fotolan.ui.TintedIcon
@@ -121,6 +123,7 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
         selecting = false
     }
     BackHandler(enabled = picking) { stopPicking() }
+    KeepRefreshed(app, folder, autoRefresh(app, folder), paused = picking) // photos must not move under the finger
     val toggle: (String) -> Unit = { name -> selected = if (name in selected) selected - name else selected + name }
     val culling by app.culling.state.collectAsStateWithLifecycle()
     val shown = culling?.takeIf { it.folder == folder }
@@ -220,8 +223,10 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
                 else -> PullToRefreshBox(isRefreshing = refreshing, onRefresh = app.browse::refresh, modifier = Modifier.fillMaxSize()) {
                     if (contents.isEmpty) {
                         // In a list, because only something that scrolls can be pulled down.
+                        val line = roomForLabels()
                         LazyColumn(Modifier.fillMaxSize().testTag(TestTags.FOLDER_EMPTY)) {
-                            item { Box(Modifier.fillParentMaxSize()) { CenteredMessage(stringResource(R.string.browse_empty)) } }
+                            if (line) item { FolderLine(app, folder, folders = null, shown = true, onToggle = {}) }
+                            item { Box(if (line) Modifier.fillParentMaxWidth().fillParentMaxHeight(0.8f) else Modifier.fillParentMaxSize()) { CenteredMessage(stringResource(R.string.browse_empty)) } }
                         }
                         return@PullToRefreshBox
                     }
@@ -240,6 +245,18 @@ private fun FolderActions(app: FotoLanApp, folder: FolderRef, onSelect: (() -> U
     PhotoOrderButton(app)
     if (onSelect != null) {
         LabeledAction(R.drawable.ic_select, stringResource(R.string.select_photo), onSelect, Modifier.testTag(TestTags.SELECT))
+    }
+    // On a tablet it has its place above the photos.
+    if (!roomForLabels()) {
+        AutoRefreshMenu(app, folder) { label, on, open ->
+            LabeledAction(
+                R.drawable.ic_autorenew,
+                label,
+                onClick = open,
+                iconColor = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag(TestTags.AUTO_REFRESH),
+            )
+        }
     }
     FavoriteButton(app, folder)
     LabeledAction(
@@ -283,6 +300,7 @@ private fun EntryGrid(
     val grid = rememberLazyGridState()
     val viewport = windowViewport()
     val attempt = folderAttempt(app)
+    val hasLine = contents.canHideFolders || roomForLabels()
     // The grid keeps its first cell in place when others come before it. At the top that would hide the new
     // photos a refresh has just brought, and after a change of order the beginning is what is wanted.
     val before = remember { Shown(contents, order) }
@@ -298,11 +316,8 @@ private fun EntryGrid(
         val entries = contents.visible(showFolders).entries()
         val entry = entries.indexOfFirst { it.key == app.browse.focusKey(folder) }
         // The line above the folders and the end of their last row are cells too.
-        val index = when {
-            entry < 0 || !contents.canHideFolders -> entry
-            entry < folders.size || folders.isEmpty() -> entry + 1
-            else -> entry + 2
-        }
+        val hasGap = folders.isNotEmpty() && contents.photos.isNotEmpty()
+        val index = if (entry < 0) entry else entry + (if (hasLine) 1 else 0) + (if (hasGap && entry >= folders.size) 1 else 0)
         if (index >= 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
     }
     // Folders are wider than photos, so one grid has fine columns of which each takes a different number.
@@ -316,9 +331,9 @@ private fun EntryGrid(
         contentPadding = PaddingValues(bottom = bottom + 16.dp),
         modifier = Modifier.fillMaxSize().testTag(TestTags.ENTRIES),
     ) {
-        if (contents.canHideFolders) {
+        if (hasLine) {
             item(key = "folders", span = { GridItemSpan(maxLineSpan) }, contentType = "line") {
-                FoldersLine(contents.folders.size, showFolders) { scope.launch { app.deps.frameSettings.setShowFolders(!showFolders) } }
+                FolderLine(app, folder, contents.folders.size.takeIf { contents.canHideFolders }, showFolders) { scope.launch { app.deps.frameSettings.setShowFolders(!showFolders) } }
             }
         }
         itemsIndexed(
@@ -404,26 +419,50 @@ private fun EntryGrid(
     }
 }
 
-/** How many folders there are here, and the button that hides or shows them; it holds for every folder. */
+/**
+ * How many [folders] there are here and the button that hides or shows them, which holds for every folder; null
+ * where there is no such choice. On a tablet also how often this folder refreshes by itself.
+ */
 @Composable
-private fun FoldersLine(count: Int, shown: Boolean, onToggle: () -> Unit) {
+private fun FolderLine(app: FotoLanApp, folder: FolderRef, folders: Int?, shown: Boolean, onToggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TintedIcon(R.drawable.ic_folder, colors.onSurfaceVariant, 20.dp)
-        Text(folderCount(photos = 0, folders = count, both = false), style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.size(4.dp))
-        FilledTonalButton(
-            onClick = onToggle,
-            contentPadding = PaddingValues(start = 16.dp, end = 12.dp),
-            modifier = Modifier.testTag(TestTags.FOLDERS_TOGGLE),
-        ) {
-            Text(stringResource(if (shown) R.string.folders_hide else R.string.folders_show))
-            Spacer(Modifier.size(6.dp))
-            Icon(painterResource(R.drawable.ic_expand), contentDescription = null, modifier = Modifier.size(20.dp).rotate(if (shown) 180f else 0f))
+        if (folders != null) {
+            TintedIcon(R.drawable.ic_folder, colors.onSurfaceVariant, 20.dp)
+            Text(folderCount(photos = 0, folders = folders, both = false), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.size(4.dp))
+            FilledTonalButton(
+                onClick = onToggle,
+                contentPadding = PaddingValues(start = 16.dp, end = 12.dp),
+                modifier = Modifier.testTag(TestTags.FOLDERS_TOGGLE),
+            ) {
+                Text(stringResource(if (shown) R.string.folders_hide else R.string.folders_show))
+                Spacer(Modifier.size(6.dp))
+                Icon(painterResource(R.drawable.ic_expand), contentDescription = null, modifier = Modifier.size(20.dp).rotate(if (shown) 180f else 0f))
+            }
+        }
+        if (roomForLabels()) {
+            Spacer(Modifier.weight(1f))
+            AutoRefreshMenu(app, folder) { label, on, open ->
+                FilledTonalButton(
+                    onClick = open,
+                    contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+                    modifier = Modifier.testTag(TestTags.AUTO_REFRESH),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_autorenew),
+                        contentDescription = null,
+                        tint = if (on) colors.tertiary else colors.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Text(label)
+                }
+            }
         }
     }
 }

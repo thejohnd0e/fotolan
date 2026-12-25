@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -70,6 +71,9 @@ import io.github.thejohnd0e.fotolan.ui.cullingMessage
 import io.github.thejohnd0e.fotolan.ui.Brand
 import io.github.thejohnd0e.fotolan.ui.FotoLanApp
 import io.github.thejohnd0e.fotolan.ui.FrameOrigin
+import io.github.thejohnd0e.fotolan.ui.KeepRefreshed
+import io.github.thejohnd0e.fotolan.ui.autoRefresh
+import io.github.thejohnd0e.fotolan.ui.autoRefreshLabel
 import io.github.thejohnd0e.fotolan.ui.PhotoThumbnail
 import io.github.thejohnd0e.fotolan.ui.TestTags
 import io.github.thejohnd0e.fotolan.ui.TintedIcon
@@ -87,13 +91,24 @@ import kotlinx.coroutines.launch
 /** One folder: its subfolders as covers, then its photos. */
 @Composable
 internal fun TvFolderScreen(app: FotoLanApp, folder: FolderRef) {
+    var autoMenu by remember(folder) { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        FolderBody(app, folder, autoMenu, onAutoMenu = { autoMenu = true })
+        if (autoMenu) TvAutoRefreshMenu(app, folder, onDismiss = { autoMenu = false })
+    }
+}
+
+/** The folder without the menu of how often it refreshes, which is open while [autoMenu]. */
+@Composable
+private fun FolderBody(app: FotoLanApp, folder: FolderRef, autoMenu: Boolean, onAutoMenu: () -> Unit) {
     val state = folderState(app, folder)
-    if (state is FolderState.Loaded && !state.contents.isEmpty) return FolderGrid(app, folder, state.contents)
+    if (state is FolderState.Loaded && !state.contents.isEmpty) return FolderGrid(app, folder, state.contents, autoMenu, onAutoMenu)
+    KeepRefreshed(app, folder, autoRefresh(app, folder), paused = autoMenu)
     Column(Modifier.fillMaxSize().padding(ScreenPadding)) {
         Text(folderTitle(app, folder), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(16.dp))
         when (state) {
-            is FolderState.Loaded -> EmptyPane(app)
+            is FolderState.Loaded -> EmptyPane(app, folder, autoMenu, onAutoMenu)
             is FolderState.Failed -> FailurePane(
                 message = failureMessage(state.failure),
                 onRetry = app.browse::retry,
@@ -112,7 +127,7 @@ internal fun TvFolderScreen(app: FotoLanApp, folder: FolderRef) {
 }
 
 @Composable
-private fun FolderGrid(app: FotoLanApp, folder: FolderRef, all: FolderContents) {
+private fun FolderGrid(app: FotoLanApp, folder: FolderRef, all: FolderContents, autoMenu: Boolean, onAutoMenu: () -> Unit) {
     val settings = app.deps.frameSettings
     // Known before the first frame of the grid, so that focus does not go to a folder about to be hidden.
     val showFolders = settings.showFolders.collectAsStateWithLifecycle(initialValue = null).value ?: return
@@ -126,6 +141,9 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, all: FolderContents) 
     val refreshing by app.browse.refreshing.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf<FolderMenu?>(null) }
     var photoMenu by remember { mutableStateOf<PhotoRef?>(null) }
+    val menuOpen = menu != null || photoMenu != null || autoMenu
+    val auto = autoRefresh(app, folder)
+    KeepRefreshed(app, folder, auto, paused = menuOpen)
     val focus = remember { TvFocus { app.browse.rememberFocus(folder, it) } }
     val culling by app.culling.state.collectAsStateWithLifecycle()
     val shown = culling?.takeIf { it.folder == folder }
@@ -135,14 +153,24 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, all: FolderContents) 
 
     // Give focus to what the user left here, or to the first entry; also when the focused one is gone.
     val keys = remember(contents) { contents.entries().map { it.key } }
-    LaunchedEffect(keys, menu == null && photoMenu == null) {
-        fun exists(key: String?) = key == FAVORITE_ACTION || key == TRASH_ACTION || key == REFRESH_ACTION ||
+    LaunchedEffect(keys, menuOpen) {
+        fun exists(key: String?) = key == FAVORITE_ACTION || key == TRASH_ACTION || key == REFRESH_ACTION || key == AUTO_ACTION ||
             (key == FOLDERS_ACTION && all.canHideFolders) ||
             ((key == FRAME_ACTION || key == ORDER_ACTION) && hasPhotos) || key in keys
-        if (menu != null || photoMenu != null || exists(focus.current)) return@LaunchedEffect
+        fun index(key: String): Int { // after the header, which is 0 and has all that is not an entry
+            val entry = keys.indexOf(key)
+            return if (hasGap && entry >= contents.folders.size) entry + 2 else entry + 1
+        }
+        if (menuOpen) return@LaunchedEffect
+        val current = focus.current
+        if (current != null && exists(current)) {
+            // New photos before the focused one may have pushed it off the screen.
+            withFrameNanos { }
+            if (grid.layoutInfo.visibleItemsInfo.none { it.index == index(current) }) grid.scrollToItem(index(current))
+            return@LaunchedEffect
+        }
         val target = app.browse.focusKey(folder)?.takeIf(::exists) ?: keys.first()
-        val entry = keys.indexOf(target)
-        val index = if (hasGap && entry >= contents.folders.size) entry + 2 else entry + 1 // after the header; -1 is the header
+        val index = index(target)
         if (grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
         focus.request(target)
     }
@@ -203,6 +231,11 @@ private fun FolderGrid(app: FotoLanApp, folder: FolderRef, all: FolderContents) 
                     onOrder = { scope.launch { app.setPhotoOrder(it) } },
                     refreshing = refreshing,
                     onRefresh = app.browse::refresh,
+                    auto = autoRefreshLabel(app, auto),
+                    onAuto = {
+                        focus.leave()
+                        onAutoMenu()
+                    },
                     onTrash = { app.navigator.trash(folder.shareId) },
                     showFolders = showFolders.takeIf { all.canHideFolders },
                     onShowFolders = { scope.launch { settings.setShowFolders(it) } },
@@ -301,6 +334,8 @@ private fun Header(
     onOrder: (PhotoOrder) -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    auto: String,
+    onAuto: () -> Unit,
     onTrash: () -> Unit,
     showFolders: Boolean?,
     onShowFolders: (Boolean) -> Unit,
@@ -359,6 +394,11 @@ private fun Header(
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh))
             }
+            Button(onClick = onAuto, modifier = focus.modifier(AUTO_ACTION).testTag(TestTags.AUTO_REFRESH)) {
+                Icon(painterResource(R.drawable.ic_autorenew), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(auto)
+            }
             Button(onClick = onTrash, modifier = focus.modifier(TRASH_ACTION).testTag(TestTags.FOLDER_TRASH)) {
                 Icon(painterResource(R.drawable.ic_trash), contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(8.dp))
@@ -409,15 +449,26 @@ private fun UnreadablePhoto(name: String) {
 
 /** Nothing here yet; what was just copied to the server appears after a refresh. */
 @Composable
-private fun EmptyPane(app: FotoLanApp) {
+private fun EmptyPane(app: FotoLanApp, folder: FolderRef, autoMenu: Boolean, onAutoMenu: () -> Unit) {
     val refreshing by app.browse.refreshing.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
+    val auto = remember { FocusRequester() }
+    var menuSeen by remember { mutableStateOf(false) }
     Text(stringResource(R.string.browse_empty), style = MaterialTheme.typography.bodyLarge)
     Spacer(Modifier.height(16.dp))
-    Button(onClick = app.browse::refresh, modifier = Modifier.focusRequester(focus).testTag(TestTags.FOLDER_REFRESH)) {
-        Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = app.browse::refresh, modifier = Modifier.focusRequester(focus).testTag(TestTags.FOLDER_REFRESH)) {
+            Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh))
+        }
+        Button(
+            onClick = {
+                menuSeen = true
+                onAutoMenu()
+            },
+            modifier = Modifier.focusRequester(auto).testTag(TestTags.AUTO_REFRESH),
+        ) { Text(autoRefreshLabel(app, autoRefresh(app, folder))) }
     }
-    RequestFocusOnShow(focus, Unit)
+    if (!autoMenu) RequestFocusOnShow(if (menuSeen) auto else focus, Unit)
 }
 
 @Composable
@@ -439,6 +490,7 @@ private const val FRAME_ACTION = "a:frame"
 private const val FAVORITE_ACTION = "a:favorite"
 private const val ORDER_ACTION = "a:order"
 private const val REFRESH_ACTION = "a:refresh"
+private const val AUTO_ACTION = "a:auto"
 private const val TRASH_ACTION = "a:trash"
 private const val FOLDERS_ACTION = "a:folders"
 

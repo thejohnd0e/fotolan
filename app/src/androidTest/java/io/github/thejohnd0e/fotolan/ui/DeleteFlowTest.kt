@@ -236,7 +236,7 @@ class DeleteFlowTest {
         compose.onNodeWithTag(TestTags.MENU_DELETE).performClick()
         compose.waitUntil(5_000) { deps.trashed.toList() == listOf("Sub") && !shown(TestTags.entry("d:Sub")) }
 
-        compose.onNodeWithTag(TestTags.FOLDER_TRASH).performClick()
+        compose.onNodeWithTag(TestTags.FOLDER_TRASH).performTapInBar()
         waitFor(TestTags.trashRestore("Sub"))
     }
 
@@ -286,7 +286,7 @@ class DeleteFlowTest {
         waitFor(TestTags.MENU_DELETE)
         compose.onNodeWithTag(TestTags.MENU_DELETE).performClick()
         compose.waitUntil(5_000) { deps.trashed.toList() == listOf("Sub") }
-        compose.onNodeWithTag(TestTags.FOLDER_TRASH).performClick()
+        compose.onNodeWithTag(TestTags.FOLDER_TRASH).performTapInBar()
         waitFor(TestTags.trashRestore("Sub"))
     }
 }

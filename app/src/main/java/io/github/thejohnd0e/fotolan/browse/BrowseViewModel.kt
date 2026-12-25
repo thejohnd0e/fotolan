@@ -10,6 +10,7 @@ import io.github.thejohnd0e.fotolan.library.ShareId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +60,14 @@ class BrowseViewModel(
     /** Counts finished refreshes: thumbnails that failed before are then tried again. */
     val refreshes: StateFlow<Int> = _refreshes.asStateFlow()
 
+    private val _unanswered = MutableStateFlow(false)
+
+    /** The server could not list the folder on screen the last time it was asked. */
+    val unanswered: StateFlow<Boolean> = _unanswered.asStateFlow()
+
+    /** Counts calls of [edit]: a listing that was on its way meanwhile may be from before the change. */
+    private var edits = 0
+
     private val focusKeys = mutableMapOf<FolderRef, String>()
     private var job: Job? = null
     private var order = PhotoOrder.DEFAULT
@@ -85,6 +94,7 @@ class BrowseViewModel(
             load(folder)
         } else {
             stop()
+            _unanswered.value = false
             _state.value = loaded(folder, known)
             if (!listings.isFresh(folder)) updateQuietly(folder)
         }
@@ -106,8 +116,39 @@ class BrowseViewModel(
         }
     }
 
+    /**
+     * Lists [folder] again quietly whenever what is shown is [everyMillis] old, until cancelled. The time counts
+     * from the end of a listing, so a slow server is never asked twice at once; while it does not answer, the
+     * folder stays on screen and it is asked again after the same time.
+     */
+    suspend fun keepUpdated(folder: FolderRef, everyMillis: Long) {
+        delay(listings.millisUntilAge(folder, everyMillis))
+        while (true) {
+            val listed = update(folder)
+            delay(if (listed) listings.millisUntilAge(folder, everyMillis).coerceAtLeast(MIN_PAUSE_MILLIS) else everyMillis)
+        }
+    }
+
+    /** Waits for the listing that is running, or lists [folder] quietly; false if that failed or [folder] is not on screen. */
+    private suspend fun update(folder: FolderRef): Boolean {
+        if (_state.value.folder != folder) return false
+        val running = job?.takeIf { it.isActive }
+        if (running != null) {
+            running.join()
+        } else {
+            val mine = updateQuietly(folder)
+            try {
+                mine.join()
+            } finally {
+                mine.cancel() // nobody waits for it any more: the list is to hold still
+            }
+        }
+        return !_unanswered.value
+    }
+
     /** [folder] changed on the server, e.g. a photo was deleted: show it changed if it is on screen. */
     fun edit(folder: FolderRef, change: (FolderContents) -> FolderContents) {
+        edits++
         val current = _state.value
         if (current is FolderState.Loaded && current.folder == folder) _state.value = loaded(folder, change(current.contents))
     }
@@ -137,11 +178,16 @@ class BrowseViewModel(
         job = viewModelScope.launch { _state.value = list(folder) }
     }
 
-    private fun updateQuietly(folder: FolderRef) {
-        job = viewModelScope.launch {
+    private fun updateQuietly(folder: FolderRef): Job {
+        val editsBefore = edits
+        val back = _unanswered.value
+        return viewModelScope.launch {
             val result = list(folder)
-            if (result is FolderState.Loaded) _state.value = result // offline now? the folder as it was is still of use
-        }
+            // Offline now? The folder as it was is still of use.
+            if (result !is FolderState.Loaded || edits != editsBefore) return@launch
+            if (back || result != _state.value) _refreshes.update { it + 1 }
+            _state.value = result
+        }.also { job = it }
     }
 
     private fun loaded(folder: FolderRef, contents: FolderContents) =
@@ -158,6 +204,12 @@ class BrowseViewModel(
             FolderState.Failed(folder, LibraryFailure.IO)
         }
         currentCoroutineContext().ensureActive() // a superseded listing never replaces the current one
+        _unanswered.value = result is FolderState.Failed
         return result
+    }
+
+    private companion object {
+        /** Between two quiet listings in any case, whatever the clock says. */
+        const val MIN_PAUSE_MILLIS = 1_000L
     }
 }

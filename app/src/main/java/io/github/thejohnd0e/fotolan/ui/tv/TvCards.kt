@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -263,7 +264,6 @@ fun TvFolderMenu(
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
-    BackHandler(onBack = onDismiss)
     val saved by app.deps.frameSettings.savedFolders.collectAsStateWithLifecycle(initialValue = null)
     val startupFolder by app.deps.frameSettings.startupFolder.collectAsStateWithLifecycle(initialValue = null)
     val favorite = saved?.contains(menu.folder) ?: return // read in a moment
@@ -271,7 +271,51 @@ fun TvFolderMenu(
     val playable = app.deps.previews.recent(menu.folder)?.photos != 0
     val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    MenuPanel(menu.title, first, onDismiss) {
+        if (playable) {
+            MenuItem(
+                R.drawable.ic_play,
+                stringResource(R.string.frame_start),
+                onSlideshow,
+                Modifier.focusRequester(first).testTag(TestTags.MENU_SLIDESHOW),
+            )
+        }
+        MenuItem(
+            if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
+            stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add),
+            onClick = { onFavorite(!favorite) },
+            modifier = (if (playable) Modifier else Modifier.focusRequester(first)).testTag(TestTags.MENU_FAVORITE),
+        )
+        if (playable) {
+            MenuItem(
+                R.drawable.ic_launch,
+                stringResource(R.string.startup_slideshow),
+                onClick = { scope.launch { app.deps.frameSettings.setStartup(if (startup) null else menu.folder) } },
+                modifier = Modifier.testTag(TestTags.MENU_STARTUP),
+                state = stringResource(if (startup) R.string.startup_enabled else R.string.startup_disabled),
+            )
+        }
+        if (onDelete != null) {
+            MenuItem(R.drawable.ic_delete, stringResource(R.string.delete_folder), onDelete, Modifier.testTag(TestTags.MENU_DELETE))
+        }
+    }
+}
+
+/** The menu of a photo, opened by holding OK on it: open it, or delete it into the trash. */
+@Composable
+fun TvPhotoMenu(name: String, onOpen: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    MenuPanel(name, first, onDismiss) {
+        MenuItem(R.drawable.ic_photo, stringResource(R.string.photo_open), onOpen, Modifier.focusRequester(first).testTag(TestTags.MENU_OPEN))
+        MenuItem(R.drawable.ic_delete, stringResource(R.string.delete_photo), onDelete, Modifier.testTag(TestTags.MENU_DELETE))
+    }
+}
+
+/** A menu over the screen: [title] and items, of which [first] gets focus, anew whenever it is another one. */
+@Composable
+internal fun MenuPanel(title: String, first: FocusRequester, onDismiss: () -> Unit, items: @Composable ColumnScope.() -> Unit) {
+    BackHandler(onBack = onDismiss)
+    LaunchedEffect(first) {
         withFrameNanos { }
         requestFocusSafely(first)
     }
@@ -293,79 +337,15 @@ fun TvFolderMenu(
             Modifier.width(380.dp).clip(RoundedCornerShape(14.dp)).background(Brand.Surface).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                menu.title,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-            if (playable) {
-                MenuItem(
-                    R.drawable.ic_play,
-                    stringResource(R.string.frame_start),
-                    onSlideshow,
-                    Modifier.focusRequester(first).testTag(TestTags.MENU_SLIDESHOW),
-                )
-            }
-            MenuItem(
-                if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
-                stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add),
-                onClick = { onFavorite(!favorite) },
-                modifier = (if (playable) Modifier else Modifier.focusRequester(first)).testTag(TestTags.MENU_FAVORITE),
-            )
-            if (playable) {
-                MenuItem(
-                    R.drawable.ic_launch,
-                    stringResource(R.string.startup_slideshow),
-                    onClick = { scope.launch { app.deps.frameSettings.setStartup(if (startup) null else menu.folder) } },
-                    modifier = Modifier.testTag(TestTags.MENU_STARTUP),
-                    state = stringResource(if (startup) R.string.startup_enabled else R.string.startup_disabled),
-                )
-            }
-            if (onDelete != null) {
-                MenuItem(R.drawable.ic_delete, stringResource(R.string.delete_folder), onDelete, Modifier.testTag(TestTags.MENU_DELETE))
-            }
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
+            items()
         }
     }
 }
 
-/** The menu of a photo, opened by holding OK on it: open it, or delete it into the trash. */
+/** An item of a [MenuPanel]; without [icon] its place stays empty. */
 @Composable
-fun TvPhotoMenu(name: String, onOpen: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
-    BackHandler(onBack = onDismiss)
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        requestFocusSafely(first)
-    }
-    // OK is still held down when the menu opens; ignore it until it is pressed anew.
-    var released by remember { mutableStateOf(false) }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xB3000000))
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) released = true
-                !released
-            }
-            .focusProperties { onExit = { cancelFocusChange() } }
-            .focusGroup(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.width(380.dp).clip(RoundedCornerShape(14.dp)).background(Brand.Surface).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
-            MenuItem(R.drawable.ic_photo, stringResource(R.string.photo_open), onOpen, Modifier.focusRequester(first).testTag(TestTags.MENU_OPEN))
-            MenuItem(R.drawable.ic_delete, stringResource(R.string.delete_photo), onDelete, Modifier.testTag(TestTags.MENU_DELETE))
-        }
-    }
-}
-
-@Composable
-private fun MenuItem(@DrawableRes icon: Int, text: String, onClick: () -> Unit, modifier: Modifier, state: String? = null) {
+internal fun MenuItem(@DrawableRes icon: Int?, text: String, onClick: () -> Unit, modifier: Modifier, state: String? = null) {
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     val color = if (focused) Brand.Ink else Brand.Silver
@@ -379,7 +359,7 @@ private fun MenuItem(@DrawableRes icon: Int, text: String, onClick: () -> Unit, 
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TintedIcon(icon, color, 20.dp)
+        if (icon != null) TintedIcon(icon, color, 20.dp) else Spacer(Modifier.size(20.dp))
         Spacer(Modifier.size(12.dp))
         Column {
             Text(text, color = color, style = MaterialTheme.typography.titleSmall)

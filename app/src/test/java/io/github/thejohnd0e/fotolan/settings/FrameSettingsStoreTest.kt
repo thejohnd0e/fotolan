@@ -28,6 +28,21 @@ class FrameSettingsStoreTest {
     }
 
     @Test
+    fun autoRefreshIsKeptPerFolderAndForgottenWithItsShare() = runTest {
+        val nested = one.child("Фото 2024").child("Лето")
+        assertEquals(emptyMap<FolderRef, Int>(), store.autoRefresh.first())
+        store.setAutoRefresh(nested, 30)
+        store.setAutoRefresh(two, 60)
+        store.setAutoRefresh(nested, 45)
+        assertEquals(mapOf(nested to 45, two to 60), FrameSettingsStore(dataStore).autoRefresh.first())
+        store.setAutoRefresh(two, null)
+        assertEquals(mapOf(nested to 45), store.autoRefresh.first())
+        store.setAutoRefresh(two, 10)
+        store.forgetShare(one.shareId)
+        assertEquals(mapOf(two to 10), store.autoRefresh.first())
+    }
+
+    @Test
     fun savedFoldersKeepExactSegments() = runTest {
         val nested = one.child("Фото 2024").child("Лето #1")
         store.setSaved(nested, true)

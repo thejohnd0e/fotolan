@@ -4,7 +4,9 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.semantics.getOrNull
+import io.github.thejohnd0e.fotolan.browse.AutoRefresh
 import io.github.thejohnd0e.fotolan.browse.PhotoOrder
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -423,6 +425,104 @@ class BrowseFlowTest {
         compose.onNodeWithTag(TestTags.PHOTO_ORDER).assertIsFocused()
     }
 
+    private fun autoRefresh() = runBlocking { deps.frameSettings.autoRefresh.first()[deps.root] }
+
+    @Test
+    fun touchAutoRefreshBringsNewPhotosByItselfAndTakesATimeOfOnesOwn() {
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        // A time of one's own; out of range it is refused.
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH).performTapInBar()
+        waitFor(TestTags.AUTO_REFRESH_CUSTOM)
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_CUSTOM).performClick()
+        waitFor(TestTags.AUTO_REFRESH_NUMBER)
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_SECONDS).performClick()
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_NUMBER).performTextReplacement("5")
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_SAVE).performClick()
+        compose.waitForIdle()
+        assertEquals(null, autoRefresh())
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_NUMBER).performTextReplacement("11")
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_SAVE).performClick()
+        compose.waitUntil(5_000) { autoRefresh() == 11 }
+        compose.waitUntil(5_000) { gone(TestTags.AUTO_REFRESH_NUMBER) }
+
+        deps.arrived += "z-new.jpg"
+        compose.waitUntil(20_000) { !gone(TestTags.entry("p:z-new.jpg")) }
+        entry("p:z-new.jpg").assertIsDisplayed()
+
+        // The server goes away: the photos stay.
+        deps.offline += deps.root.shareId
+        val asked = deps.listed.size
+        compose.waitUntil(20_000) { deps.listed.size > asked }
+        compose.waitForIdle()
+        entry("p:z-new.jpg").assertIsDisplayed()
+        deps.offline.clear()
+
+        // While photos are picked the list holds still.
+        compose.onNodeWithTag(TestTags.SELECT).performTapInBar()
+        waitFor(TestTags.SELECTION_CLEAR)
+        deps.arrived += "z-newer.jpg"
+        val before = deps.listed.size
+        compose.mainClock.advanceTimeBy(30_000)
+        Thread.sleep(13_000)
+        compose.waitForIdle()
+        assertEquals(before, deps.listed.size)
+        compose.onNodeWithTag(TestTags.SELECTION_CLEAR).performClick()
+        compose.waitUntil(5_000) { !gone(TestTags.entry("p:z-newer.jpg")) }
+
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH).performTapInBar()
+        waitFor(TestTags.autoRefresh(null))
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_CUSTOM).assertIsSelected()
+        compose.onNodeWithTag(TestTags.autoRefresh(null)).performClick()
+        compose.waitUntil(5_000) { autoRefresh() == null }
+    }
+
+    @Test
+    fun tvAutoRefreshIsSetWithTheRemoteAndKeepsTheFocusedPhotoOnScreen() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(960.dp, 540.dp))) { TvRoot(deps) }
+        }
+        openShare()
+        compose.waitUntil(5_000) { focused(TestTags.entry("d:Sub")) }
+        entry("d:Sub").performKeyInput { pressKey(Key.DirectionUp) }
+        listOf(TestTags.FRAME_START, TestTags.FOLDER_FAVORITE, TestTags.PHOTO_ORDER, TestTags.FOLDER_REFRESH).forEach {
+            compose.waitUntil(5_000) { focused(it) }
+            compose.onNodeWithTag(it).performKeyInput { pressKey(Key.DirectionRight) }
+        }
+        compose.waitUntil(5_000) { focused(TestTags.AUTO_REFRESH) }
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH).performKeyInput { pressKey(Key.DirectionCenter) }
+
+        // Off is chosen; the last item is a time of one's own, set with Left and Right.
+        val items = listOf(TestTags.autoRefresh(null)) + AutoRefresh.CHOICES.map { TestTags.autoRefresh(it) }
+        items.forEach {
+            compose.waitUntil(5_000) { focused(it) }
+            compose.onNodeWithTag(it).performKeyInput { pressKey(Key.DirectionDown) }
+        }
+        compose.waitUntil(5_000) { focused(TestTags.AUTO_REFRESH_CUSTOM) }
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_CUSTOM).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) { focused(TestTags.AUTO_REFRESH_NUMBER) }
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_NUMBER).performKeyInput {
+            repeat(10) { pressKey(Key.DirectionLeft) } // 2 min, 1 min, 55 s … 15 s
+            pressKey(Key.DirectionRight)
+            pressKey(Key.DirectionLeft)
+            pressKey(Key.DirectionCenter)
+        }
+        compose.waitUntil(5_000) { autoRefresh() == 15 }
+        compose.waitUntil(5_000) { focused(TestTags.AUTO_REFRESH) }
+
+        // Many new photos come before the focused one; it stays in sight.
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitUntil(5_000) { focused(TestTags.entry("d:Sub")) }
+        entry("d:Sub").performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitUntil(5_000) { focused(TestTags.entry("p:p00.jpg")) }
+        val asked = deps.listed.size
+        deps.arrived += (0 until 40).map { "new%02d.jpg".format(it) }
+        compose.waitUntil(25_000) { deps.listed.size > asked }
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { !gone(TestTags.entry("p:p00.jpg")) }
+        entry("p:p00.jpg").assertIsDisplayed().assertIsFocused()
+    }
+
     @Test
     fun touchFoldersBesidePhotosAreHiddenAndShown() {
         compose.setContent { TouchRoot(deps) }
@@ -463,7 +563,7 @@ class BrowseFlowTest {
         openShare()
         compose.waitUntil(5_000) { focused(TestTags.entry("d:Sub")) }
         entry("d:Sub").performKeyInput { pressKey(Key.DirectionUp) }
-        listOf(TestTags.FRAME_START, TestTags.FOLDER_FAVORITE, TestTags.PHOTO_ORDER, TestTags.FOLDER_REFRESH, TestTags.FOLDER_TRASH).forEach {
+        listOf(TestTags.FRAME_START, TestTags.FOLDER_FAVORITE, TestTags.PHOTO_ORDER, TestTags.FOLDER_REFRESH, TestTags.AUTO_REFRESH, TestTags.FOLDER_TRASH).forEach {
             compose.waitUntil(5_000) { focused(it) }
             compose.onNodeWithTag(it).performKeyInput { pressKey(Key.DirectionRight) }
         }

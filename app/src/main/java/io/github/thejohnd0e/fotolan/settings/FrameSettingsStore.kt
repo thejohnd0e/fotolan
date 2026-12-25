@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.thejohnd0e.fotolan.browse.AutoRefresh
 import io.github.thejohnd0e.fotolan.browse.NameOrder
 import io.github.thejohnd0e.fotolan.browse.PhotoOrder
 import io.github.thejohnd0e.fotolan.library.FolderRef
@@ -68,6 +69,20 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[FOLDERS] = show }
     }
 
+    /** The folders that refresh by themselves while on screen, and every how many seconds. */
+    val autoRefresh: Flow<Map<FolderRef, Int>> = dataStore.data
+        .map { prefs -> prefs[AUTO_REFRESH].orEmpty().mapNotNull(::decodeAutoRefresh).toMap() }
+        .distinctUntilChanged()
+
+    /** Null turns it off for [folder]. */
+    suspend fun setAutoRefresh(folder: FolderRef, seconds: Int?) {
+        require(seconds == null || seconds in AutoRefresh.RANGE)
+        dataStore.edit { prefs ->
+            val others = prefs[AUTO_REFRESH].orEmpty().filterNot { decodeAutoRefresh(it)?.first == folder }.toSet()
+            prefs[AUTO_REFRESH] = if (seconds == null) others else others + "$seconds:${encode(folder)}"
+        }
+    }
+
     suspend fun setShuffle(shuffle: Boolean) {
         dataStore.edit { it[SHUFFLE] = shuffle }
     }
@@ -102,10 +117,11 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    /** Drops every saved folder of a deleted share, and the startup folder if it was one of them. */
+    /** Drops every saved folder of a deleted share, the startup folder if it was one of them, and what refreshes by itself. */
     suspend fun forgetShare(id: ShareId) {
         dataStore.edit { prefs ->
             prefs[SAVED] = prefs[SAVED].orEmpty().filterNot { decode(it)?.shareId == id }.toSet()
+            prefs[AUTO_REFRESH]?.let { all -> prefs[AUTO_REFRESH] = all.filterNot { decodeAutoRefresh(it)?.first?.shareId == id }.toSet() }
             if (prefs[STARTUP]?.let(::decode)?.shareId == id) prefs.remove(STARTUP)
         }
     }
@@ -117,6 +133,7 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
         private val FOLDERS = booleanPreferencesKey("show-folders")
         private val ORDER = stringPreferencesKey("photo-order")
         private val SAVED = stringSetPreferencesKey("saved")
+        private val AUTO_REFRESH = stringSetPreferencesKey("auto-refresh")
         private val STARTUP = stringPreferencesKey("startup")
         private const val SEPARATOR = '/'
 
@@ -140,6 +157,12 @@ class FrameSettingsStore(private val dataStore: DataStore<Preferences>) {
             val parts = value.split(SEPARATOR)
             FolderRef(ShareId(parts.first()), parts.drop(1))
         }.getOrNull()
+
+        /** "30:share/folder"; null for anything else. */
+        private fun decodeAutoRefresh(value: String): Pair<FolderRef, Int>? {
+            val seconds = value.substringBefore(':').toIntOrNull()?.takeIf { it in AutoRefresh.RANGE } ?: return null
+            return decode(value.substringAfter(':'))?.let { it to seconds }
+        }
 
         fun create(context: Context) = FrameSettingsStore(context.applicationContext.frameDataStore)
     }

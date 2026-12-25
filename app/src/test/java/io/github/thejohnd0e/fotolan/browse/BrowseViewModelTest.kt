@@ -11,7 +11,11 @@ import io.github.thejohnd0e.fotolan.testing.FakePhotoLibrary
 import io.github.thejohnd0e.fotolan.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -157,6 +161,131 @@ class BrowseViewModelTest {
         library.gates.getValue(root).complete(Unit)
         advanceUntilIdle()
         assertEquals(FolderState.Loaded(sub, FolderContents(emptyList(), emptyList())), vm.state.value)
+    }
+
+    /** Lets time pass for coroutines and for the age of listings alike. */
+    private fun TestScope.pass(millis: Long) = repeat((millis / 1_000).toInt()) {
+        now += 1_000
+        advanceTimeBy(1_000)
+        runCurrent()
+    }
+
+    @Test
+    fun aFolderKeptUpdatedIsListedAgainEveryIntervalAndNeverTwiceAtOnce() = runTest(main.dispatcher.scheduler) {
+        library.add(root, photos = listOf("a.jpg"))
+        val vm = BrowseViewModel(listings)
+        vm.openFolder(root)
+        val keeping = launch { vm.keepUpdated(root, 30_000) }
+        runCurrent()
+        assertEquals("the listing under way will do", 1, library.listed.size)
+        pass(29_000)
+        assertEquals(1, library.listed.size)
+        val same = vm.state.value
+        pass(2_000)
+        assertEquals(2, library.listed.size)
+        assertTrue("nothing new: nothing to draw", same === vm.state.value || same == vm.state.value)
+        assertEquals(0, vm.refreshes.value)
+
+        // A slow server is not asked again before it has answered.
+        val slow = CompletableDeferred<Unit>()
+        library.gates[root] = slow
+        library.add(root, photos = listOf("a.jpg", "b.jpg"))
+        pass(120_000)
+        assertEquals(3, library.listed.size)
+        assertFalse("quietly", vm.refreshing.value)
+        library.gates.clear()
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("a.jpg", "b.jpg"), photos(vm))
+        assertEquals(1, vm.refreshes.value)
+        assertEquals(1, library.mostAtOnce)
+
+        // Away from the screen: nothing more.
+        keeping.cancel()
+        pass(120_000)
+        assertEquals(3, library.listed.size)
+
+        // Back after a long time: at once.
+        val again = launch { vm.keepUpdated(root, 30_000) }
+        runCurrent()
+        assertEquals(4, library.listed.size)
+        again.cancel()
+    }
+
+    @Test
+    fun whileTheServerIsAwayTheFolderStaysAndIsAskedAgainAfterTheSameTime() = runTest(main.dispatcher.scheduler) {
+        library.add(root, photos = listOf("a.jpg"))
+        val vm = BrowseViewModel(listings)
+        vm.openFolder(root)
+        val keeping = launch { vm.keepUpdated(root, 10_000) }
+        runCurrent()
+        library.failures[root] = LibraryFailure.UNREACHABLE
+        pass(31_000)
+        assertEquals(listOf("a.jpg"), photos(vm))
+        assertTrue(vm.unanswered.value)
+        assertTrue("asked ${library.listed.size} times", library.listed.size in 3..4)
+
+        library.failures.clear()
+        pass(11_000)
+        assertFalse(vm.unanswered.value)
+        assertEquals("pictures that failed are tried again", 1, vm.refreshes.value)
+
+        // Also a folder that could not be shown at all comes back by itself.
+        library.failures[root] = LibraryFailure.UNREACHABLE
+        vm.refresh()
+        runCurrent()
+        assertEquals(FolderState.Failed(root, LibraryFailure.UNREACHABLE), vm.state.value)
+        library.failures.clear()
+        pass(12_000)
+        assertEquals(listOf("a.jpg"), photos(vm))
+
+        // Another folder on screen: this one is left alone.
+        vm.openFolder(sub)
+        runCurrent()
+        val before = library.listed.size
+        pass(60_000)
+        assertEquals(before, library.listed.size)
+        keeping.cancel()
+    }
+
+    @Test
+    fun aQuietListingFromBeforeADeletionDoesNotBringThePhotoBack() = runTest(main.dispatcher.scheduler) {
+        library.add(root, photos = listOf("a.jpg", "b.jpg"))
+        val vm = BrowseViewModel(listings)
+        vm.openFolder(root)
+        val keeping = launch { vm.keepUpdated(root, 10_000) }
+        runCurrent()
+        val slow = CompletableDeferred<Unit>()
+        library.gates[root] = slow
+        pass(11_000)
+        assertEquals(2, library.listed.size)
+
+        val drop: (FolderContents) -> FolderContents = { c -> c.copy(photos = c.photos.filterNot { it.name == "b.jpg" }) }
+        listings.edit(root, drop)
+        vm.edit(root, drop)
+        library.gates.clear()
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("a.jpg"), photos(vm))
+        assertEquals(listOf("a.jpg"), listings.cached(root)!!.photos.map { it.name })
+        keeping.cancel()
+    }
+
+    @Test
+    fun whenTheListMustHoldStillAQuietListingUnderWayIsDropped() = runTest(main.dispatcher.scheduler) {
+        library.add(root, photos = listOf("a.jpg"))
+        val vm = BrowseViewModel(listings)
+        vm.openFolder(root)
+        val keeping = launch { vm.keepUpdated(root, 10_000) }
+        runCurrent()
+        val slow = CompletableDeferred<Unit>()
+        library.gates[root] = slow
+        library.add(root, photos = listOf("a.jpg", "b.jpg"))
+        pass(11_000)
+        keeping.cancel()
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("a.jpg"), photos(vm))
     }
 
     @Test

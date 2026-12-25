@@ -31,6 +31,12 @@ class FolderListings(
     /** True when the kept listing is at most [maxAgeMillis] old. */
     fun isFresh(folder: FolderRef, maxAgeMillis: Long = FRESH_MILLIS): Boolean = freshOrNull(folder, maxAgeMillis) != null
 
+    /** How long until the kept listing is [ageMillis] old; 0 if it already is, or there is none. */
+    fun millisUntilAge(folder: FolderRef, ageMillis: Long): Long = synchronized(kept) {
+        val age = kept[folder]?.let { now() - it.at } ?: return 0
+        if (age in 0..ageMillis) ageMillis - age else 0
+    }
+
     /** The kept listing if it is at most [maxAgeMillis] old, otherwise a new one. Simultaneous requests share one listing. */
     suspend fun get(folder: FolderRef, maxAgeMillis: Long = Long.MAX_VALUE): FolderContents {
         freshOrNull(folder, maxAgeMillis)?.let { return it }
@@ -52,6 +58,7 @@ class FolderListings(
 
     /** Changes the kept listing of [folder], if there is one, e.g. after a photo was deleted. */
     fun edit(folder: FolderRef, change: (FolderContents) -> FolderContents) = synchronized(kept) {
+        epoch++ // a listing still on its way may be from before the change
         kept[folder]?.let { keep(folder, change(it.contents)) }
     }
 
