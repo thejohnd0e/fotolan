@@ -222,7 +222,7 @@
     <string name="auto_refresh_custom">Своё время…</string>
     <string name="auto_refresh_custom_value">Своё время: %1$s</string>
     <string name="auto_refresh_custom_title">Обновлять эту папку каждые</string>
-    <string name="auto_refresh_range">От 10 секунд до 24 часов</string>
+    <string name="auto_refresh_range">От 3 секунд до 24 часов</string>
     <string name="auto_refresh_stepper">Влево и вправо меняют время, OK сохраняет.</string>
     <string name="duration_minutes">%1$d мин</string>
     <string name="duration_minutes_seconds">%1$d мин %2$d с</string>

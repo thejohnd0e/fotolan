@@ -414,6 +414,23 @@ class PhotoPlayerViewModelTest {
     }
 
     @Test
+    fun photosThatArriveFasterThanTheyLoadAreStillShown() = runTest(main.dispatcher.scheduler) {
+        val vm = viewModel()
+        vm.open(old, old[0], viewport)
+        advanceUntilIdle()
+        val new = (3L..5L).map { at("n$it.jpg", it) }
+        new.forEach { gates[it] = CompletableDeferred() }
+        new.indices.forEach { vm.update(old + new.take(it + 1)); runCurrent() }
+        assertEquals("b.jpg 1/2", vm.shown)
+        gates.getValue(new[0]).complete(Unit)
+        runCurrent()
+        assertEquals("n3.jpg 1/3", vm.shown)
+        gates.getValue(new[2]).complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the one between is passed by", "n5.jpg 1/5", vm.shown)
+    }
+
+    @Test
     fun aPhotoStillBeingCopiedIsShownWhenItIsWhole() = runTest(main.dispatcher.scheduler) {
         val vm = viewModel()
         vm.open(old, old[0], viewport)

@@ -211,7 +211,7 @@
     <string name="auto_refresh_custom">Custom…</string>
     <string name="auto_refresh_custom_value">Custom: %1$s</string>
     <string name="auto_refresh_custom_title">Refresh this folder every</string>
-    <string name="auto_refresh_range">From 10 seconds to 24 hours</string>
+    <string name="auto_refresh_range">From 3 seconds to 24 hours</string>
     <string name="auto_refresh_stepper">Left and right change the time, OK saves it.</string>
     <string name="duration_minutes">%1$d min</string>
     <string name="duration_minutes_seconds">%1$d min %2$d s</string>

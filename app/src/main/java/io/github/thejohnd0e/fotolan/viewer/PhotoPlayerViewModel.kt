@@ -114,6 +114,10 @@ class PhotoPlayerViewModel<T : Any>(
     private var isOpen = false
     private var updateJob: Job? = null
 
+    /** What the folder has by its last listing, in that order. */
+    private class Listing(val photos: List<PhotoRef>, val order: PhotoOrder)
+    private var latest: Listing? = null
+
     /** New photos that could not be shown, e.g. broken ones. A changed file is another [PhotoRef] and gets its chance. */
     private val passedOver = mutableSetOf<PhotoRef>()
     private val failedSinceShown = mutableSetOf<PhotoRef>()
@@ -285,25 +289,35 @@ class PhotoPlayerViewModel<T : Any>(
     /**
      * The folder was listed again and has [photos], in [order]. When the newest photo is on screen, a newer one takes
      * its place, once it is loaded: a file still being copied is tried a few times. Any other photo stays on screen.
+     * A photo on its way is shown before the next listing counts, or listings in quick succession would let none through.
      * Does nothing while playing or while a deletion can be undone; call it again afterwards.
      */
     fun update(photos: List<PhotoRef>, order: PhotoOrder) {
-        updateJob?.cancel()
         if (!isOpen) return
+        latest = Listing(photos, order)
+        if (updateJob?.isActive == true) return // it goes on with this one
         updateJob = viewModelScope.launch {
-            var tries = 0
-            while (true) {
-                val s = _state.value
-                if (s?.playing == true || _deletion.value != null) return@launch
-                val target = targetIn(photos, s) ?: return@launch
-                if (target == s?.photo || recent[target] != null) return@launch showIn(photos, order, s, target)
-                if (loadImage(target) is ImageState.Ready) continue // the user may have paged meanwhile: decide again
-                if (++tries < NEW_PHOTO_TRIES) {
-                    delay(NEW_PHOTO_RETRY_MILLIS)
-                } else {
-                    passedOver += target
-                    tries = 0
-                }
+            do {
+                val listing = latest ?: return@launch
+                takeOver(listing)
+            } while (latest !== listing)
+        }
+    }
+
+    private suspend fun takeOver(listing: Listing) {
+        var tries = 0
+        while (true) {
+            val s = _state.value
+            if (s?.playing == true || _deletion.value != null) return
+            val target = targetIn(listing.photos, s) ?: return
+            if (target == s?.photo || recent[target] != null) return showIn(listing.photos, listing.order, s, target)
+            if (loadImage(target) is ImageState.Ready) continue // the user may have paged meanwhile: decide again
+            if (latest !== listing) return // the file may be whole by now
+            if (++tries < NEW_PHOTO_TRIES) {
+                delay(NEW_PHOTO_RETRY_MILLIS)
+            } else {
+                passedOver += target
+                tries = 0
             }
         }
     }
@@ -345,6 +359,7 @@ class PhotoPlayerViewModel<T : Any>(
         loadJob?.cancel()
         playJob?.cancel()
         updateJob?.cancel()
+        latest = null
         cycle = null
         failedSinceShown.clear()
         passedOver.clear()

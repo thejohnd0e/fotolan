@@ -438,13 +438,13 @@ class BrowseFlowTest {
         compose.onNodeWithTag(TestTags.AUTO_REFRESH_CUSTOM).performClick()
         waitFor(TestTags.AUTO_REFRESH_NUMBER)
         compose.onNodeWithTag(TestTags.AUTO_REFRESH_SECONDS).performClick()
-        compose.onNodeWithTag(TestTags.AUTO_REFRESH_NUMBER).performTextReplacement("5")
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_NUMBER).performTextReplacement("2")
         compose.onNodeWithTag(TestTags.AUTO_REFRESH_SAVE).performClick()
         compose.waitForIdle()
         assertEquals(null, autoRefresh())
-        compose.onNodeWithTag(TestTags.AUTO_REFRESH_NUMBER).performTextReplacement("11")
+        compose.onNodeWithTag(TestTags.AUTO_REFRESH_NUMBER).performTextReplacement("4")
         compose.onNodeWithTag(TestTags.AUTO_REFRESH_SAVE).performClick()
-        compose.waitUntil(5_000) { autoRefresh() == 11 }
+        compose.waitUntil(5_000) { autoRefresh() == 4 }
         compose.waitUntil(5_000) { gone(TestTags.AUTO_REFRESH_NUMBER) }
 
         deps.arrived += "z-new.jpg"
