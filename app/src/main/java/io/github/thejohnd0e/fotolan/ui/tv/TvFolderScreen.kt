@@ -72,6 +72,7 @@ import io.github.thejohnd0e.fotolan.ui.Brand
 import io.github.thejohnd0e.fotolan.ui.FotoLanApp
 import io.github.thejohnd0e.fotolan.ui.FrameOrigin
 import io.github.thejohnd0e.fotolan.ui.KeepRefreshed
+import io.github.thejohnd0e.fotolan.ui.KeepScreenOn
 import io.github.thejohnd0e.fotolan.ui.autoRefresh
 import io.github.thejohnd0e.fotolan.ui.autoRefreshLabel
 import io.github.thejohnd0e.fotolan.ui.PhotoThumbnail
@@ -92,6 +93,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun TvFolderScreen(app: FotoLanApp, folder: FolderRef) {
     var autoMenu by remember(folder) { mutableStateOf(false) }
+    KeepScreenOn(autoRefresh(app, folder) != null) // somebody is watching for new photos: no screensaver
     Box(Modifier.fillMaxSize()) {
         FolderBody(app, folder, autoMenu, onAutoMenu = { autoMenu = true })
         if (autoMenu) TvAutoRefreshMenu(app, folder, onDismiss = { autoMenu = false })

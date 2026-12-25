@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,7 +39,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -53,6 +51,7 @@ import io.github.thejohnd0e.fotolan.R
 import io.github.thejohnd0e.fotolan.frame.FrameState
 import io.github.thejohnd0e.fotolan.frame.FrameStop
 import io.github.thejohnd0e.fotolan.ui.FotoLanApp
+import io.github.thejohnd0e.fotolan.ui.KeepScreenOn
 import io.github.thejohnd0e.fotolan.ui.TestTags
 import io.github.thejohnd0e.fotolan.ui.failureMessage
 
@@ -65,14 +64,10 @@ import io.github.thejohnd0e.fotolan.ui.failureMessage
 fun TvFrameScreen(app: FotoLanApp, folder: FolderRef) {
     val state by app.frame.state.collectAsStateWithLifecycle()
     val paused by app.frame.paused.collectAsStateWithLifecycle()
-    val playing = (state is FrameState.Starting || state is FrameState.Showing) && !paused
     var flash by remember { mutableStateOf<Flash?>(null) }
 
-    val view = LocalView.current
-    DisposableEffect(view, playing) {
-        view.keepScreenOn = playing
-        onDispose { view.keepScreenOn = false }
-    }
+    // Also while paused: a photo is on screen, and no screensaver is to cover it.
+    KeepScreenOn(state is FrameState.Starting || state is FrameState.Showing)
     val activity = LocalActivity.current
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (activity?.isChangingConfigurations != true) app.navigator.back()

@@ -561,6 +561,32 @@ class BrowseFlowTest {
     }
 
     @Test
+    fun touchTheScreenStaysOnOnlyWhileTheFolderRefreshesByItself() {
+        fun screenOn() = compose.runOnUiThread { compose.activity.keepsScreenOn() }
+        compose.setContent { TouchRoot(deps) }
+        openShare()
+        entry("p:p00.jpg").performClick()
+        waitFor(TestTags.VIEWER)
+        compose.waitForIdle()
+        assertEquals("a photo alone goes dark as the tablet is set", false, screenOn())
+        pressBack()
+
+        runBlocking { deps.frameSettings.setAutoRefresh(deps.root, 60) }
+        compose.waitUntil(5_000) { screenOn() }
+        waitFor(TestTags.entry("p:p00.jpg"))
+        entry("p:p00.jpg").performClick()
+        waitFor(TestTags.VIEWER)
+        compose.waitForIdle()
+        assertEquals(true, screenOn())
+        pressBack()
+        waitFor(TestTags.ENTRIES)
+        compose.waitForIdle()
+        assertEquals(true, screenOn())
+        pressBack()
+        compose.waitUntil(5_000) { !screenOn() }
+    }
+
+    @Test
     fun tvTheNewestPhotoOnScreenGivesWayToANewerOne() {
         runBlocking { deps.frameSettings.setAutoRefresh(deps.root, 10) }
         deps.arrived += "z3.jpg"

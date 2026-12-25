@@ -223,6 +223,8 @@ private fun ViewerScreen(app: FotoLanApp, folder: FolderRef) {
     val auto = autoRefresh(app, folder)
     // The panel can delete the photo on screen: it must stay the same one.
     FollowNewPhotos(app, folder, auto, hold = panelOpen || current?.playing == true || deletion != null)
+    // No screensaver over a photo, nor while waiting for new ones; a failure may be left to it.
+    KeepScreenOn(auto != null || current?.let { it.playing || it.image !is ImageState.Failed } == true)
     val state = current ?: return NoPhotosLeft(app, deletion)
     val focus = remember { FocusRequester() }
     var flash by remember { mutableStateOf<Flash?>(null) }
@@ -238,7 +240,6 @@ private fun ViewerScreen(app: FotoLanApp, folder: FolderRef) {
         withFrameNanos { }
         requestFocusSafely(focus)
     }
-    KeepScreenOn(state.playing)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.viewer.pause() }
     BackHandler(enabled = panelOpen) { panelOpen = false }
     val position = stringResource(R.string.viewer_position, state.index + 1, state.photos.size)

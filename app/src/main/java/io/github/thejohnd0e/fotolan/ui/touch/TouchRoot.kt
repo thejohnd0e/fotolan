@@ -198,12 +198,12 @@ private fun ViewerScreen(app: FotoLanApp, folder: FolderRef) {
     val auto = autoRefresh(app, folder)
     // A photo that is looked at closely, or about to be put back, is not taken away.
     FollowNewPhotos(app, folder, auto, hold = zoom.zoomed || current?.playing == true || deletion != null)
+    KeepScreenOn(auto != null || current?.playing == true) // the screen does not go dark while waiting for new photos
     val state = current ?: return NoPhotosLeft(app, deletion)
     var controls by rememberSaveable { mutableStateOf(true) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
     HideSystemBars(!controls)
-    KeepScreenOn(state.playing)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.viewer.pause() }
     val position = stringResource(R.string.viewer_position, state.index + 1, state.photos.size)
     val toggle = {

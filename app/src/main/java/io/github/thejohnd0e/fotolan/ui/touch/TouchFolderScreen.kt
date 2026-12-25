@@ -87,6 +87,7 @@ import io.github.thejohnd0e.fotolan.library.LibraryFailure
 import io.github.thejohnd0e.fotolan.ui.FotoLanApp
 import io.github.thejohnd0e.fotolan.ui.FrameOrigin
 import io.github.thejohnd0e.fotolan.ui.KeepRefreshed
+import io.github.thejohnd0e.fotolan.ui.KeepScreenOn
 import io.github.thejohnd0e.fotolan.ui.autoRefresh
 import io.github.thejohnd0e.fotolan.ui.PhotoThumbnail
 import io.github.thejohnd0e.fotolan.ui.TestTags
@@ -123,7 +124,9 @@ internal fun TouchFolderScreen(app: FotoLanApp, folder: FolderRef) {
         selecting = false
     }
     BackHandler(enabled = picking) { stopPicking() }
-    KeepRefreshed(app, folder, autoRefresh(app, folder), paused = picking) // photos must not move under the finger
+    val auto = autoRefresh(app, folder)
+    KeepRefreshed(app, folder, auto, paused = picking) // photos must not move under the finger
+    KeepScreenOn(auto != null)
     val toggle: (String) -> Unit = { name -> selected = if (name in selected) selected - name else selected + name }
     val culling by app.culling.state.collectAsStateWithLifecycle()
     val shown = culling?.takeIf { it.folder == folder }

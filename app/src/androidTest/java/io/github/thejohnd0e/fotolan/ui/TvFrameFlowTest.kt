@@ -1,7 +1,5 @@
 package io.github.thejohnd0e.fotolan.ui
 
-import android.view.View
-import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,6 +9,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,12 +54,7 @@ class TvFrameFlowTest {
 
     private fun SemanticsNodeInteraction.press(key: Key) = performKeyInput { pressKey(key) }
 
-    private fun keepsScreenOn(): Boolean {
-        fun View.any(): Boolean = keepScreenOn || (this is ViewGroup && (0 until childCount).any { getChildAt(it).any() })
-        var result = false
-        compose.runOnUiThread { result = compose.activity.window.decorView.any() }
-        return result
-    }
+    private fun keepsScreenOn(): Boolean = compose.runOnUiThread { compose.activity.keepsScreenOn() }
 
     private fun openShareOnTv() {
         waitFocused(rootCard)
@@ -86,10 +80,11 @@ class TvFrameFlowTest {
         assertTrue("only the root folder's photos", synchronized(deps.loads) { deps.loads.all { it.folder == deps.root } })
         compose.waitUntil(5_000) { keepsScreenOn() }
 
-        // OK pauses and says so; the screen may turn off. OK again goes on.
+        // OK pauses and says so; no screensaver covers the photo then either. OK again goes on.
         node(TestTags.FRAME).press(Key.DirectionCenter)
         waitExists(TestTags.FRAME_PAUSED)
-        compose.waitUntil(5_000) { !keepsScreenOn() }
+        compose.waitForIdle()
+        assertTrue(keepsScreenOn())
         node(TestTags.FRAME).press(Key.DirectionCenter)
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(TestTags.FRAME_PAUSED)).fetchSemanticsNodes().isEmpty() && keepsScreenOn() }
 
@@ -144,6 +139,33 @@ class TvFrameFlowTest {
         waitFocused(TestTags.home(HomeKeys.favorite(deps.root)))
         Thread.sleep(1_000)
         assertTrue(compose.onAllNodes(hasTestTag(TestTags.FRAME)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun noScreensaverOverAPhotoNorInAFolderThatRefreshesByItself() {
+        compose.setContent { TvRoot(deps) }
+        openShareOnTv()
+        waitFocused(TestTags.entry("d:Sub"))
+        assertFalse("a list may be left to the screensaver", keepsScreenOn())
+        node(TestTags.entry("p:p00.jpg")).performClick()
+        waitExists(TestTags.VIEWER)
+        compose.waitUntil(5_000) { keepsScreenOn() }
+        pressBack()
+        compose.waitUntil(5_000) { !keepsScreenOn() }
+
+        runBlocking { deps.frameSettings.setAutoRefresh(deps.root, 60) }
+        compose.waitUntil(5_000) { keepsScreenOn() }
+        waitExists(TestTags.entry("p:p00.jpg"))
+        node(TestTags.entry("p:p00.jpg")).performClick()
+        waitExists(TestTags.VIEWER)
+        compose.waitForIdle()
+        assertTrue(keepsScreenOn())
+        pressBack()
+        waitExists(TestTags.ENTRIES)
+        compose.waitForIdle()
+        assertTrue("from one screen to the other", keepsScreenOn())
+        pressBack()
+        compose.waitUntil(5_000) { !keepsScreenOn() }
     }
 
     @Test
